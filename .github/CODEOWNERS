@@ -1,2 +1,4 @@
 # Review required for every PR
 *   @shopware/test-engineers
+/package.json         @shopware/test-engineers @shopware/product-operations
+/package-lock.json    @shopware/test-engineers @shopware/product-operations
