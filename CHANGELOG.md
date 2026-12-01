@@ -1,5 +1,12 @@
 # Changelog
 
+## [12.28.1](https://github.com/shopware/acceptance-test-suite/compare/v12.28.0...v12.28.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **deps:** restore Dependabot npm updates and use ranges for runtime dependencies ([#754](https://github.com/shopware/acceptance-test-suite/issues/754)) ([2643ab9](https://github.com/shopware/acceptance-test-suite/commit/2643ab92524eb5f2967a1d9a335ca7973d15ada7))
+
 ## [12.28.0](https://github.com/shopware/acceptance-test-suite/compare/v12.27.0...v12.28.0) (2026-11-25)
 
 
