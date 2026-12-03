@@ -1,5 +1,101 @@
 # Changelog
 
+## [12.28.1](https://github.com/shopware/acceptance-test-suite/compare/v12.28.0...v12.28.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **deps:** restore Dependabot npm updates and use ranges for runtime dependencies ([#754](https://github.com/shopware/acceptance-test-suite/issues/754)) ([2643ab9](https://github.com/shopware/acceptance-test-suite/commit/2643ab92524eb5f2967a1d9a335ca7973d15ada7))
+
+## [12.28.0](https://github.com/shopware/acceptance-test-suite/compare/v12.27.0...v12.28.0) (2026-11-25)
+
+
+### Features
+
+* add product document support for acceptance tests ([#751](https://github.com/shopware/acceptance-test-suite/issues/751)) ([115fa6a](https://github.com/shopware/acceptance-test-suite/commit/115fa6a8969a89e79582c0ed971e494f2e9e9297))
+
+## [12.27.0](https://github.com/shopware/acceptance-test-suite/compare/v12.26.0...v12.27.0) (2026-11-20)
+
+
+### Features
+
+* support existing storefront sales channels ([#741](https://github.com/shopware/acceptance-test-suite/issues/741)) ([7dda091](https://github.com/shopware/acceptance-test-suite/commit/7dda09197978a1aebb0b8fb8ca624b776bd90377))
+
+
+### Bug Fixes
+
+* assert locators are visible before proceeding with Checkout tasks ([#748](https://github.com/shopware/acceptance-test-suite/issues/748)) ([89f1468](https://github.com/shopware/acceptance-test-suite/commit/89f146847db7fb0de5e2e758f09ea5ef548ab7e9))
+* **fixtures:** give each shard its own worker-derived ids ([#740](https://github.com/shopware/acceptance-test-suite/issues/740)) ([7804984](https://github.com/shopware/acceptance-test-suite/commit/78049849f3f406813f60cc2b300e5f7b61947a83))
+* retry the admin user creation in AdminSession on server errors ([#739](https://github.com/shopware/acceptance-test-suite/issues/739)) ([0c34340](https://github.com/shopware/acceptance-test-suite/commit/0c343406dac1fde9fa7c93767289d50a065dbb4f))
+
+## [12.26.0](https://github.com/shopware/acceptance-test-suite/compare/v12.25.0...v12.26.0) (2026-11-05)
+
+
+### Features
+
+* add duplicate product listing locator and task ([#744](https://github.com/shopware/acceptance-test-suite/issues/744)) ([04a8a91](https://github.com/shopware/acceptance-test-suite/commit/04a8a91b4a6e0ad497ded50814e4e9ee428c9aaa))
+
+
+### Bug Fixes
+
+* delete rules in a separate cleanup sync and assert the final sync ([#745](https://github.com/shopware/acceptance-test-suite/issues/745)) ([86147d9](https://github.com/shopware/acceptance-test-suite/commit/86147d9e5d51f67e7a124d393f0000e14657a6b0))
+* **page-objects:** disambiguate custom field creation action ([#742](https://github.com/shopware/acceptance-test-suite/issues/742)) ([1bf9f1a](https://github.com/shopware/acceptance-test-suite/commit/1bf9f1a140d82f9864be790a27f8a62f582be46b))
+
+## [12.25.0](https://github.com/shopware/acceptance-test-suite/compare/v12.24.1...v12.25.0) (2026-10-22)
+
+
+### Features
+
+* Wishlist locators for cookie consent and listing items ([#737](https://github.com/shopware/acceptance-test-suite/issues/737)) ([4a6c6df](https://github.com/shopware/acceptance-test-suite/commit/4a6c6df24286eefc6a1f3b22e9f8359ca23df8d8))
+
+## [12.24.1](https://github.com/shopware/acceptance-test-suite/compare/v12.24.0...v12.24.1) (2026-10-19)
+
+
+### Bug Fixes
+
+* delete order documents before deleting created orders in cleanup ([#735](https://github.com/shopware/acceptance-test-suite/issues/735)) ([4334504](https://github.com/shopware/acceptance-test-suite/commit/4334504c51ddc40aa6fb48eaef96c23c93f1a244))
+
+## [12.24.0](https://github.com/shopware/acceptance-test-suite/compare/v12.23.2...v12.24.0) (2026-10-19)
+
+
+### Features
+
+* create landing page and assign layout ([#732](https://github.com/shopware/acceptance-test-suite/issues/732)) ([560a48a](https://github.com/shopware/acceptance-test-suite/commit/560a48a4180b951473918f3e056b0f7b65041649))
+
+
+### Bug Fixes
+
+* **fixtures:** fail fast when the theme assign fails in StorefrontPage ([#727](https://github.com/shopware/acceptance-test-suite/issues/727)) ([9c1f6a9](https://github.com/shopware/acceptance-test-suite/commit/9c1f6a90bc7550cfcf84afa1176445e9610b12aa))
+* **page-objects:** scope customer group request banner locator ([#728](https://github.com/shopware/acceptance-test-suite/issues/728)) ([edc0ffe](https://github.com/shopware/acceptance-test-suite/commit/edc0ffe5a9a16380ff1a365efc01aaade15ce7d1))
+
+## [12.23.2](https://github.com/shopware/acceptance-test-suite/compare/v12.23.1...v12.23.2) (2026-10-16)
+
+
+### Bug Fixes
+
+* add an author to the default product review ([#731](https://github.com/shopware/acceptance-test-suite/issues/731)) ([f35d58d](https://github.com/shopware/acceptance-test-suite/commit/f35d58ddfd9a89bb41198485b064b3602224ff3d))
+
+## [12.23.1](https://github.com/shopware/acceptance-test-suite/compare/v12.23.0...v12.23.1) (2026-10-15)
+
+
+### Bug Fixes
+
+* relax Playwright peerDependencies from exact pin to caret range ([#729](https://github.com/shopware/acceptance-test-suite/issues/729)) ([83a7715](https://github.com/shopware/acceptance-test-suite/commit/83a7715422201e8ff2fe410a5c93253544c022e6))
+
+## [12.23.0](https://github.com/shopware/acceptance-test-suite/compare/v12.22.1...v12.23.0) (2026-10-14)
+
+
+### Features
+
+* **product:** add administration product CRUD page objects and tasks ([#707](https://github.com/shopware/acceptance-test-suite/issues/707)) ([9e52ed4](https://github.com/shopware/acceptance-test-suite/commit/9e52ed49bce2fa9d1e00b501ac899dc92385c0cb))
+
+## [12.22.1](https://github.com/shopware/acceptance-test-suite/compare/v12.22.0...v12.22.1) (2026-10-13)
+
+
+### Bug Fixes
+
+* support Meteor editor in customer group create view ([#724](https://github.com/shopware/acceptance-test-suite/issues/724)) ([eb14a91](https://github.com/shopware/acceptance-test-suite/commit/eb14a917575a9e20b43ea725617114aa51257272))
+
 ## [12.22.0](https://github.com/shopware/acceptance-test-suite/compare/v12.21.3...v12.22.0) (2026-10-08)
 
 

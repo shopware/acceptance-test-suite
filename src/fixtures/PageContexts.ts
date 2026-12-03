@@ -8,6 +8,15 @@ import { createNewAdminPageContext, hideSymfonyToolbarOnReload, loginToAdministr
 import { LanguageHelper, setCurrentContext } from "../services/LanguageHelper";
 import { getLocale } from "../services/ShopwareDataHelpers";
 
+/** Reserved so the fixture fails with its own message before Playwright's generic fixture timeout. */
+const THEME_SETUP_SAFETY_MARGIN = 15_000;
+
+/** Attempts for the theme assign request while the shop answers with a server error. */
+const THEME_ASSIGN_MAX_ATTEMPTS = 5;
+
+/** Attempts for the admin user creation while the shop answers with a server error. */
+const USER_CREATE_MAX_ATTEMPTS = 5;
+
 export interface AdminSession {
     context: BrowserContext;
     user: User;
@@ -22,11 +31,13 @@ export interface PageContextTypes {
     context: BrowserContext;
 }
 
-type PageContextWorkerFixtures = Pick<FixtureTypes, "AdminSession" | "IdProvider" | "AdminApiContext" | "SalesChannelBaseConfig">;
+type PageContextWorkerFixtures = Pick<FixtureTypes, "AdminSession" | "IdProvider" | "AdminApiContext" | "SalesChannelBaseConfig" | "storefrontTarget">;
 
 export const test = base.extend<Omit<FixtureTypes, "AdminSession">, PageContextWorkerFixtures>({
     AdminSession: [
-        async ({ IdProvider, AdminApiContext, SalesChannelBaseConfig, browser }, use) => {
+        async ({ IdProvider, AdminApiContext, SalesChannelBaseConfig, browser, storefrontTarget }, use) => {
+            if (storefrontTarget.mode === "existing")
+                throw new Error("AdminSession provisions an Admin user and is unavailable in existing storefront mode. Use a separate generated project for Administration tests.");
             const { id, uuid } = IdProvider.getIdPair();
 
             const adminUser: User = {
@@ -41,11 +52,18 @@ export const test = base.extend<Omit<FixtureTypes, "AdminSession">, PageContextW
                 admin: true,
             };
 
-            const response = await AdminApiContext.post("user", {
-                data: adminUser,
-            });
+            // Creating a user revokes its refresh tokens, and on MariaDB that delete can fail (HTTP 500, error 1020)
+            // while other workers log in. The conflict rolls back the insert, so retry server errors with a short backoff.
+            let response = await AdminApiContext.post("user", { data: adminUser });
+            for (let attempt = 1; attempt < USER_CREATE_MAX_ATTEMPTS && response.status() >= 500; attempt++) {
+                console.warn(`[Warning] Creating admin user ${adminUser.username} failed with HTTP ${response.status()} (attempt ${attempt}), retrying: ${(await response.text()).slice(0, 500)}`);
+                await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** (attempt - 1)));
+                response = await AdminApiContext.post("user", { data: adminUser });
+            }
 
-            expect(response.ok()).toBeTruthy();
+            if (!response.ok()) {
+                throw new Error(`Creating admin user ${adminUser.username} failed with HTTP ${response.status()}: ${(await response.text()).slice(0, 500)}`);
+            }
 
             // Log in through the UI once per worker. Tests get fresh pages within this
             // authenticated context instead of repeating the expensive admin login.
@@ -84,15 +102,31 @@ export const test = base.extend<Omit<FixtureTypes, "AdminSession">, PageContextW
         setCurrentContext(null);
     },
 
-    StorefrontPage: async ({ DefaultSalesChannel, SalesChannelBaseConfig, browser, AdminApiContext, StoreApiContext, InstanceMeta, CustomTranslationResources }, use) => {
+    StorefrontPage: async (
+        {
+            DefaultSalesChannel,
+            SalesChannelBaseConfig,
+            browser,
+            AdminApiContext,
+            StoreApiContext,
+            ExistingStorefront,
+            CustomTranslationResources,
+            contextOptions,
+            httpCredentials,
+            userAgent,
+        },
+        use
+    ) => {
         const { url, salesChannel } = DefaultSalesChannel;
-        const locale = getLocale();
+        const locale = ExistingStorefront?.language.translationCode.code ?? getLocale();
+        if (ExistingStorefront) LanguageHelper.assertSupportedLanguage(locale, CustomTranslationResources);
         const languageHelper = await LanguageHelper.createInstance(locale, CustomTranslationResources);
 
         const context = await browser.newContext({
+            ...(ExistingStorefront ? { ...contextOptions, httpCredentials, userAgent } : {}),
             baseURL: url,
             locale,
-            extraHTTPHeaders: { "Accept-Language": locale },
+            extraHTTPHeaders: { ...(ExistingStorefront ? contextOptions.extraHTTPHeaders : {}), "Accept-Language": locale },
         });
 
         LanguageHelper.setForContext(context as unknown as Record<string, unknown>, languageHelper);
@@ -100,32 +134,58 @@ export const test = base.extend<Omit<FixtureTypes, "AdminSession">, PageContextW
         // Set context for this execution thread
         setCurrentContext(context as unknown as Record<string, unknown>);
 
-        let page;
-        if (!(await isThemeCompiled(StoreApiContext, DefaultSalesChannel.url))) {
-            base.slow();
+        try {
+            let page;
+            if (!ExistingStorefront && !(await isThemeCompiled(StoreApiContext, DefaultSalesChannel.url))) {
+                base.slow();
 
-            await AdminApiContext.post(`./_action/theme/${SalesChannelBaseConfig.defaultThemeId}/assign/${salesChannel.id}`);
-            await clearDelayedCache(AdminApiContext);
+                // One deadline for assigning and compiling the theme, inside the (tripled) test timeout.
+                const deadline = Date.now() + (base.info().timeout || 180_000) - THEME_SETUP_SAFETY_MARGIN;
+                const assignUrl = `./_action/theme/${SalesChannelBaseConfig.defaultThemeId}/assign/${salesChannel.id}`;
 
-            page = await context.newPage();
-
-            if (InstanceMeta.isSaaS) {
-                while (!(await isThemeCompiled(StoreApiContext, DefaultSalesChannel.url))) {
-                    await clearDelayedCache(AdminApiContext);
-                    await page.waitForTimeout(4000);
+                // Parallel workers can cause transient server errors during theme assignment.
+                let response = await AdminApiContext.post(assignUrl);
+                for (let attempt = 1; attempt < THEME_ASSIGN_MAX_ATTEMPTS && response.status() >= 500 && Date.now() < deadline; attempt++) {
+                    console.warn(
+                        `[Warning] Theme assign for sales channel ${salesChannel.id} failed with HTTP ${response.status()} (attempt ${attempt}), retrying: ${(await response.text()).slice(0, 500)}`
+                    );
+                    await new Promise((resolve) => setTimeout(resolve, 2_000 * attempt));
+                    response = await AdminApiContext.post(assignUrl);
                 }
+                if (!response.ok()) {
+                    throw new Error(`Theme assign for sales channel ${salesChannel.id} failed with HTTP ${response.status()}: ${(await response.text()).slice(0, 500)}`);
+                }
+                await clearDelayedCache(AdminApiContext);
+                page = await context.newPage();
+
+                // Compilation may finish after assignment on any deployment type.
+                await expect
+                    .poll(
+                        async () => {
+                            const compiled = await isThemeCompiled(StoreApiContext, DefaultSalesChannel.url);
+                            if (!compiled) await clearDelayedCache(AdminApiContext);
+                            return compiled;
+                        },
+                        {
+                            intervals: [4000],
+                            timeout: Math.max(1, deadline - Date.now()),
+                            message: `Theme for sales channel ${salesChannel.id} is still not compiled within the test timeout (${DefaultSalesChannel.url}).`,
+                        }
+                    )
+                    .toBe(true);
+            } else {
+                page = await context.newPage();
             }
-        } else {
-            page = await context.newPage();
+
+            await page.goto("./", { waitUntil: "load" });
+
+            await use(page);
+
+            await page.close();
+        } finally {
+            setCurrentContext(null);
+            await context.close();
         }
-
-        await page.goto("./", { waitUntil: "load" });
-
-        await use(page);
-
-        await page.close();
-        setCurrentContext(null);
-        await context.close();
     },
 
     InstallPage: async ({ browser, CustomTranslationResources }, use) => {

@@ -6,6 +6,9 @@ import { satisfies } from "compare-versions";
 
 export class CustomerDetail implements PageObject {
     public readonly editButton: Locator;
+    public readonly addAddressButton: Locator;
+    public readonly contextMenu: Locator;
+    public readonly duplicateMenuButton: Locator;
     public readonly generalTab: Locator;
     public readonly addressesTab: Locator;
     public readonly ordersTab: Locator;
@@ -13,6 +16,7 @@ export class CustomerDetail implements PageObject {
     public readonly customFieldCard: Locator;
     public readonly customFieldSetTabs: Locator;
     public readonly customFieldSetTabCustomContent: Locator;
+    public readonly customerGroupRegistrationAlert: Locator;
     public readonly customerGroupRequestMessage: Locator;
     public readonly customerGroupAcceptButton: Locator;
     public readonly customerGroupDeclineButton: Locator;
@@ -26,6 +30,15 @@ export class CustomerDetail implements PageObject {
         this.page = page;
         this.instanceMeta = instanceMeta;
         this.editButton = page.getByRole("button", { name: translate("administration:customer:detail.edit") });
+        this.addAddressButton = page.getByRole("button", { name: translate("administration:customer:detail.addAddress") });
+        this.contextMenu = page.locator(".sw-context-menu");
+        if (satisfies(instanceMeta.version, "<6.7")) {
+            this.duplicateMenuButton = this.contextMenu.locator(".sw-context-menu-item", {
+                hasText: translate("administration:customer:detail.duplicate"),
+            });
+        } else {
+            this.duplicateMenuButton = this.contextMenu.getByRole("button", { name: translate("administration:customer:detail.duplicate") });
+        }
         this.generalTab = page.getByRole("tab", { name: translate("administration:customer:detail.general") });
         this.addressesTab = page.getByRole("tab", { name: translate("administration:customer:detail.addresses") });
         this.ordersTab = page.getByRole("tab", { name: translate("administration:customer:detail.orders") });
@@ -41,10 +54,11 @@ export class CustomerDetail implements PageObject {
         this.customFieldSetTabs = this.customFieldCard.locator(".sw-tabs-item");
         this.customFieldSetTabCustomContent = this.customFieldCard.locator(".sw-tabs__custom-content");
 
+        this.customerGroupRegistrationAlert = page.locator(".sw-customer-detail__customer-registration-alert");
         if (satisfies(instanceMeta.version, "<6.7")) {
-            this.customerGroupRequestMessage = page.locator(".sw-alert__message");
+            this.customerGroupRequestMessage = this.customerGroupRegistrationAlert.locator(".sw-alert__message");
         } else {
-            this.customerGroupRequestMessage = page.locator(".mt-banner__message");
+            this.customerGroupRequestMessage = this.customerGroupRegistrationAlert.locator(".mt-banner__message");
         }
 
         this.customerGroupAcceptButton = page.getByRole("button", { name: translate("administration:customer:detail.accept") });
@@ -97,5 +111,19 @@ export class CustomerDetail implements PageObject {
 
     url(customerId: string) {
         return `#/sw/customer/detail/${customerId}/base`;
+    }
+
+    addressesUrl(customerId: string) {
+        return `#/sw/customer/detail/${customerId}/addresses`;
+    }
+
+    addressRows(street: string): Locator {
+        return this.page.getByRole("row").filter({ hasText: street });
+    }
+
+    actionsMenuButton(street: string): Locator {
+        return this.addressRows(street)
+            .first()
+            .getByRole("button", { name: translate("administration:customer:detail.openActionsMenu") });
     }
 }

@@ -117,6 +117,19 @@ export type ProductReview = components["schemas"]["ProductReview"] & {
     points: number;
 };
 
+/**
+ * Product document (manual, datasheet, certificate …). Not in the generated OpenAPI schema yet, so
+ * this is a minimal standalone type; `title` and `mediaId` are translated.
+ */
+export type ProductDocument = {
+    id: string;
+    productId: string;
+    position?: number;
+    title?: string;
+    mediaId?: string;
+    translations?: Record<string, { title?: string; mediaId?: string }>;
+};
+
 export type OrderDelivery = Omit<components["schemas"]["OrderDelivery"], "shippingOrderAddress" | "shippingCosts"> & {
     id: string;
     shippingOrderAddress: Partial<components["schemas"]["OrderAddress"]>;
@@ -222,6 +235,20 @@ export type Order = Omit<components["schemas"]["Order"], "deliveries" | "price">
     deliveries: Record<string, unknown>[];
 };
 
+export type OrderWithAddresses = {
+    id: string;
+    billingAddressId: string;
+    billingAddress: {
+        street: string;
+    };
+    deliveries: {
+        shippingOrderAddressId: string;
+        shippingOrderAddress: {
+            street: string;
+        };
+    }[];
+};
+
 export type ShippingMethod = components["schemas"]["ShippingMethod"] & {
     id: string;
 };
@@ -281,6 +308,10 @@ export type DeliveryTime = components["schemas"]["DeliveryTime"] & {
 };
 
 export type CmsPage = components["schemas"]["CmsPage"] & {
+    id: string;
+};
+
+export type LandingPage = components["schemas"]["LandingPage"] & {
     id: string;
 };
 
@@ -363,6 +394,19 @@ export interface FlowConfig {
     trueActionIdentifier: string;
     falseAction: string;
     falseActionIdentifier: string;
+}
+
+export type ProductCreationType = "physical" | "digital";
+
+/**
+ * Base data of the administration product creation form.
+ */
+export interface ProductFormData {
+    name: string;
+    productNumber?: string;
+    grossPrice: string;
+    /** Digital products have no stock field unless stock management is enabled. */
+    stock?: string;
 }
 
 export interface CategoryData {

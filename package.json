@@ -1,6 +1,6 @@
 {
     "name": "@shopware-ag/acceptance-test-suite",
-    "version": "12.22.0",
+    "version": "12.28.1",
     "description": "Shopware Acceptance Test Suite",
     "keywords": [
         "fixtures",
@@ -39,13 +39,13 @@
         "prepublishOnly": "npm run build"
     },
     "dependencies": {
-        "@axe-core/playwright": "4.11.1",
-        "@shopware/api-client": "1.5.1",
-        "axe-html-reporter": "2.2.11",
-        "compare-versions": "6.1.1",
-        "fast-png": "8.0.0",
-        "i18next": "26.3.1",
-        "uuid": "14.0.0"
+        "@axe-core/playwright": "^4.11.1",
+        "@shopware/api-client": "^1.5.1",
+        "axe-html-reporter": "^2.2.11",
+        "compare-versions": "^6.1.1",
+        "fast-png": "^8.0.0",
+        "i18next": "^26.3.4",
+        "uuid": "^14.0.0"
     },
     "devDependencies": {
         "@playwright/test": "1.62.1",
@@ -54,25 +54,27 @@
         "@typescript/native-preview": "7.0.0-dev.20260205.1",
         "eslint-plugin-playwright": "2.5.1",
         "lefthook": "2.1.0",
-        "oxfmt": "0.28.0",
+        "oxfmt": "0.79.0",
         "oxlint": "1.43.0",
         "oxlint-tsgolint": "0.11.4",
         "playwright-core": "1.62.1",
         "unbuild": "3.6.1"
     },
     "peerDependencies": {
-        "@playwright/test": "1.62.1",
-        "playwright-core": "1.62.1"
+        "@playwright/test": "^1.62.1",
+        "playwright-core": "^1.62.1"
     },
     "peerDependenciesMeta": {
         "playwright-core": {
             "optional": true
         }
     },
+    "devEngines": {
+        "packageManager": {
+            "name": "npm"
+        }
+    },
     "engines": {
         "node": "24.x || 25.x"
-    },
-    "packageManager": {
-        "name": "npm"
     }
 }

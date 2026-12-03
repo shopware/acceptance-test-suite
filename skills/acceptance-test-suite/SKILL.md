@@ -45,7 +45,7 @@ These are strict and are the usual cause of a broken setup:
 
 - **Package**: `@shopware-ag/acceptance-test-suite`, published on npm, MIT licensed.
 - **ESM only**: the package sets `"type": "module"`. The test workspace must set it too.
-- **Playwright peer is an exact pin**, not a range. A mismatched `@playwright/test` is the usual cause of fixture type errors. `playwright-core` is pinned as an optional peer at the same version.
+- **Playwright peer is a caret range** (e.g. `^1.62.1`). Any compatible 1.x release satisfying the range works; a major mismatch of `@playwright/test` is the usual cause of fixture type errors. `playwright-core` is declared as an optional peer at the same range.
 - **Node**: only the majors in the package's `engines.node` field. Read that field rather than assuming.
 - **Single import path**: the `exports` map exposes only the package root. Deep imports such as `@shopware-ag/acceptance-test-suite/dist/...` are unsupported.
 - **axe is bundled**: `@axe-core/playwright` and `axe-html-reporter` are runtime dependencies of ATS. Do not install them separately.
@@ -66,20 +66,33 @@ The environment variables a typical project needs (the shipped code reads a few 
 
 Integration credentials are preferred over an admin user: they are faster and unaffected by admin session behavior.
 
+## Testing an existing storefront
+
+For deployed-shop smoke coverage, configure the exported worker option in the consumer project's `use`: `storefrontTarget: { mode: 'existing', url: process.env.SHOPWARE_STOREFRONT_URL! }`. Setting that environment variable alone does not change the npm package's generated-channel default. Select compatible storefront specs with the project's `testMatch` or `grep`; ATS does not rewrite their explicit product/order/customer setup.
+
+Use `SHOPWARE_STOREFRONT_CUSTOMER_EMAIL` and `SHOPWARE_STOREFRONT_CUSTOMER_PASSWORD` (legacy `SMOKE_CUSTOMER_*` aliases remain supported), or explicitly configure `storefrontCustomer: { email, password }`. A supplied account is resolved and verified through a Store API login, and is never deleted by the fixture. Without credentials, ATS creates and deletes one owned customer per worker. Override the worker `StorefrontCustomer` fixture for anonymous browsing or a project-owned account. Only one configured credential fails; it never triggers fallback creation.
+
+Existing mode uses the resolved channel/domain and its locale, skips theme assignment and routes both browser and Store API requests to the domain host/path. Browser setup rejects unsupported translation languages with guidance to supply `CustomTranslationResources`. Project-level `use.httpCredentials` and `use.userAgent` are forwarded to Store API requests too; test-level overrides cannot reconfigure an existing worker API context.
+
+Keep `AdminSession`, `AdminPage`, ATS `page` and `context` in generated projects: they provision Admin sessions and throw in existing mode. Set `workers: 1` for tests that mutate shared channel state or share customer carts/orders, and avoid concurrent conflicting projects. Independent read-only cases can use deliberate parallelism.
+
+Existing mode is not read-only: customer creation, credential-verification logins, explicit `TestDataService.create*` calls and test actions still happen. Borrowed-channel `setSystemConfig`, analytics overwrites and field-reset cleanup registration fail rather than discard existing values; cleanup cannot delete the borrowed channel. Cleaning explicitly created records can flush delayed caches. Generated mode retains its original browser-option handling; existing mode also forwards `contextOptions`.
+
+Read [Test an existing storefront](https://developer.shopware.com/docs/guides/development/testing/e2e-playwright/existing-storefront.html) for the typed project example, authentication and customer lifecycle, selection guidance, remaining writes and CI checks.
+
 ## Set up the test workspace
 
-Install ATS first, then read its pinned peer version from disk. Do not guess the Playwright version.
+Install ATS first, then read its peer range from disk. Do not guess the Playwright version.
 
 ```bash
 mkdir -p tests/acceptance && cd tests/acceptance
 npm init -y
 npm install --save-dev @shopware-ag/acceptance-test-suite
 
-# Read the exact version ATS pins, then install exactly that.
+# Read the peer range ATS declares, then install a version satisfying it.
 grep -A4 '"peerDependencies"' node_modules/@shopware-ag/acceptance-test-suite/package.json
 
-# --save-exact matters: without it npm records a caret range and the pin drifts.
-npm install --save-dev --save-exact @playwright/test@<version from the previous command>
+npm install --save-dev @playwright/test@^1.62.1
 npm install --save-dev dotenv
 
 # Add --with-deps only on a fresh CI image: it installs OS packages as root and
@@ -396,7 +409,7 @@ Debugging:
 
 | Symptom | Cause and fix |
 |---|---|
-| Fixture types missing, or `test.extend` type errors | `@playwright/test` does not match ATS's exact pinned peer. Align it. |
+| Fixture types missing, or `test.extend` type errors | `@playwright/test` does not satisfy ATS's peer range. Align it. |
 | `ERR_REQUIRE_ESM` or import failures | The test workspace is not ESM. Set `"type": "module"`. |
 | Unresolved deep import | Only the package root is exported. Import from `@shopware-ag/acceptance-test-suite`. |
 | `APP_URL` or credentials appear unset | Nothing loads `.env` by itself. Load it in `playwright.config.ts`. |
