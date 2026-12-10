@@ -30,7 +30,7 @@ export class LandingPageCreate implements PageObject {
     constructor(page: Page) {
         this.page = page;
         //Common
-        this.loadingSpinner = page.locator(".sw-loader");
+        this.loadingSpinner = page.locator(".sw-loader, .mt-loader:not(.mt-button__loader)");
         this.saveLandingPageButton = page.getByRole("button", { name: translate("administration:landingPage:general.save") });
         //General
         this.nameInput = page.getByLabel(translate("administration:landingPage:general.name"));
