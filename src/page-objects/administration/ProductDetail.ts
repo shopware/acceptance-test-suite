@@ -196,7 +196,8 @@ export class ProductDetail implements PageObject {
             name: translate("administration:product:buttons.save"),
         });
         this.saveButtonCheckMark = page.locator(".icon--regular-checkmark-xs");
-        this.saveButtonLoadingSpinner = page.locator("sw-loader");
+        // The save button renders its own loader: `.sw-button_loader` before 6.7, `.mt-button__loader` since.
+        this.saveButtonLoadingSpinner = page.locator(".sw-product-detail__save-action").locator(".sw-button_loader, .mt-button__loader");
 
         // The split button toggle only renders a chevron icon, so it has no accessible name to query by.
         this.saveContextMenuButton = page.locator(".sw-product-detail__button-context-menu");

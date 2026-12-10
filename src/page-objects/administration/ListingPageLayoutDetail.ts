@@ -36,7 +36,7 @@ export class ListingPageLayoutDetail implements PageObject {
         this.sidebarSection = page.locator(".sw-cms-stage-section-selection__sidebar");
         this.sectionEmptyState = page.locator(".sw-cms-section__empty-stage");
         this.saveButton = page.getByRole("button", { name: translate("administration:layout:detail.save") });
-        this.loadingSpinner = page.locator(".sw-loader");
+        this.loadingSpinner = page.locator(".sw-loader, .mt-loader:not(.mt-button__loader)");
         this.loaderButton = page.locator(".mt-button__loader");
 
         //Blocks
