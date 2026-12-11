@@ -42,10 +42,10 @@ export class CustomerGroupCreate implements PageObject {
         this.customerGroupNameField = page.locator("#sw-field--customerGroup-name");
         this.customerGroupGrossTaxDisplay = page.locator("#sw-field--castedValue-0");
         this.customerGroupNetTaxDisplay = page.locator("#sw-field--castedValue-1");
-        this.customerGroupTaxDisplayGross = page.locator("#sw-field--customerGroup-displayGross-0");
-        this.customerGroupTaxDisplayNet = page.locator("#sw-field--customerGroup-displayGross-1");
-        this.customerGroupPriceBasisGross = page.locator("#sw-field--customerGroup-priceBasis-0");
-        this.customerGroupPriceBasisNet = page.locator("#sw-field--customerGroup-priceBasis-1");
+        this.customerGroupTaxDisplayGross = page.locator("#sw-field--customerGroup-displayGross-0, #sw-settings-customer-group-detail__tax-display-0");
+        this.customerGroupTaxDisplayNet = page.locator("#sw-field--customerGroup-displayGross-1, #sw-settings-customer-group-detail__tax-display-1");
+        this.customerGroupPriceBasisGross = page.locator("#sw-field--customerGroup-priceBasis-0, #sw-settings-customer-group-detail__price-basis-0");
+        this.customerGroupPriceBasisNet = page.locator("#sw-field--customerGroup-priceBasis-1, #sw-settings-customer-group-detail__price-basis-1");
         this.customSignupFormToggle = page.getByLabel(translate("administration:customerGroup:create.customSignupForm"));
         this.signupFormTitle = page.locator("#sw-field--customerGroup-registrationTitle");
 
