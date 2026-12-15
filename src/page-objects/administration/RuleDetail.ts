@@ -128,8 +128,15 @@ export class RuleDetail extends RuleCreate implements PageObject {
         this.conditionCartLineItemTaxationMatchOperator = page.locator(".sw-condition-base-line-item__matches-all");
         this.conditionCartLineItemTaxationOperator = page.locator(".sw-condition__condition-type-cartLineItemTaxation").locator(".sw-single-select__selection-text");
         this.conditionCartLineItemTaxationValue = page.locator(".sw-condition__condition-type-cartLineItemTaxation").locator(".sw-select-selection-list__item");
-        this.conditionTimeRangeValueFirst = page.locator(".sw-condition-time-range").getByRole("textbox").first();
-        this.conditionTimeRangeValueSecond = page.locator(".sw-condition-time-range").getByRole("textbox").last();
+
+        if (satisfies(instanceMeta.version, "<6.7.18.0")) {
+            this.conditionTimeRangeValueFirst = page.locator(".sw-condition-time-range").getByRole("textbox").first();
+            this.conditionTimeRangeValueSecond = page.locator(".sw-condition-time-range").getByRole("textbox").last();
+        } else {
+            this.conditionTimeRangeValueFirst = page.locator(".sw-condition__condition-type-timeRange").getByRole("textbox").first();
+            this.conditionTimeRangeValueSecond = page.locator(".sw-condition__condition-type-timeRange").getByRole("textbox").nth(1);
+        }
+
         if (satisfies(instanceMeta.version, "<6.7.4.1")) {
             this.conditionOrderCreatedByAdminValue = page.locator(".sw-condition__condition-type-orderCreatedByAdmin").locator(".sw-select__selection");
         } else {
