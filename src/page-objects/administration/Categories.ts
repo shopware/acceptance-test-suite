@@ -109,7 +109,6 @@ export class Categories implements PageObject {
         this.popoverCategoryTree = page.locator(".sw-category-tree-field__results_popover");
         this.filterResultPopoverTreeCheckboxItemList = this.popoverCategoryTree.locator(".sw-tree__content").locator(".sw-tree-item");
         this.openInNewTabCheckbox = page.getByRole("checkbox", { name: translate("administration:category:fields.openInNewTab") });
-        this.loadingSpinner = page.locator(".sw-loader");
         this.loadingSpinner = page.locator(".mt-loader");
         this.fadingBar = page.locator(".fade-leave-active");
         this.configureHomePageButton = page.getByRole("button", { name: translate("administration:category:actions.configureHomePage") });
