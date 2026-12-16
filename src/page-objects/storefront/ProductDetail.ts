@@ -151,7 +151,7 @@ export class ProductDetail implements PageObject {
     async getReviewFilterRowOptionsByName(filterOptionName: string) {
         const rowLocators = this.page.locator(".product-detail-review-filter").filter({ hasText: filterOptionName });
         const reviewFilterOptionCheckbox = rowLocators.getByLabel(filterOptionName);
-        const reviewFilterOptionText = rowLocators.locator(".custom-control-label");
+        const reviewFilterOptionText = rowLocators.locator("label");
         const reviewFilterOptionPercentage = rowLocators.locator(".product-detail-review-share");
 
         return {
