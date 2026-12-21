@@ -1,5 +1,14 @@
 # Changelog
 
+## [12.28.2](https://github.com/shopware/acceptance-test-suite/compare/v12.28.1...v12.28.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **page-objects:** accept the Meteor radio ids on the customer group page ([#759](https://github.com/shopware/acceptance-test-suite/issues/759)) ([2971d0a](https://github.com/shopware/acceptance-test-suite/commit/2971d0a65d13d7ffaa666a2996a4197fa87ebd8e))
+* **storefront:** accept the "Buy now" label on the order button ([#757](https://github.com/shopware/acceptance-test-suite/issues/757)) ([ad47274](https://github.com/shopware/acceptance-test-suite/commit/ad47274bffa35ab72c4fdd3d2944784dd829d5f4))
+* update time range selectors for the generic rule condition ([#762](https://github.com/shopware/acceptance-test-suite/issues/762)) ([d741b02](https://github.com/shopware/acceptance-test-suite/commit/d741b02c9e6694e742b7d1e956a92bf3e429b61a))
+
 ## [12.28.1](https://github.com/shopware/acceptance-test-suite/compare/v12.28.0...v12.28.1) (2026-12-01)
 
 
