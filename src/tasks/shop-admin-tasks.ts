@@ -20,6 +20,7 @@ import { SelectExtensionCategory } from "./shop-admin/FRW/SelectExtensionCategor
 import { DuplicateCustomerAddress } from "./shop-admin/Customers/DuplicateCustomerAddress";
 import { ChangeOrderShippingAddress } from "./shop-admin/Order/ChangeOrderShippingAddress";
 import { DuplicatePromotion } from "./shop-admin/Promotion/DuplicatePromotion";
+import { CreateDynamicProductGroup } from "./shop-admin/Product/CreateDynamicProductGroup";
 
 export const test = mergeTests(
     SaveProduct,
@@ -41,5 +42,6 @@ export const test = mergeTests(
     SelectExtensionCategory,
     DuplicateCustomerAddress,
     ChangeOrderShippingAddress,
-    DuplicatePromotion
+    DuplicatePromotion,
+    CreateDynamicProductGroup
 );
