@@ -129,13 +129,12 @@ export class RuleDetail extends RuleCreate implements PageObject {
         this.conditionCartLineItemTaxationOperator = page.locator(".sw-condition__condition-type-cartLineItemTaxation").locator(".sw-single-select__selection-text");
         this.conditionCartLineItemTaxationValue = page.locator(".sw-condition__condition-type-cartLineItemTaxation").locator(".sw-select-selection-list__item");
 
-        if (satisfies(instanceMeta.version, "<6.7.18.0")) {
-            this.conditionTimeRangeValueFirst = page.locator(".sw-condition-time-range").getByRole("textbox").first();
-            this.conditionTimeRangeValueSecond = page.locator(".sw-condition-time-range").getByRole("textbox").last();
-        } else {
-            this.conditionTimeRangeValueFirst = page.locator(".sw-condition__condition-type-timeRange").getByRole("textbox").first();
-            this.conditionTimeRangeValueSecond = page.locator(".sw-condition__condition-type-timeRange").getByRole("textbox").nth(1);
-        }
+        // Accept both components: SaaS runs trunk code while it still reports the last released version.
+        const legacyTimeRangeFields = page.locator(".sw-condition-time-range").getByRole("textbox");
+        const genericTimeRangeFields = page.locator(".sw-condition__condition-type-timeRange").getByRole("textbox");
+        this.conditionTimeRangeValueFirst = legacyTimeRangeFields.first().or(genericTimeRangeFields.first());
+        // The generic condition has a third textbox for the time zone.
+        this.conditionTimeRangeValueSecond = legacyTimeRangeFields.last().or(genericTimeRangeFields.nth(1));
 
         if (satisfies(instanceMeta.version, "<6.7.4.1")) {
             this.conditionOrderCreatedByAdminValue = page.locator(".sw-condition__condition-type-orderCreatedByAdmin").locator(".sw-select__selection");
