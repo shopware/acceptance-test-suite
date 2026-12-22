@@ -205,6 +205,20 @@ jobs:
                   path: test-results/
                   retention-days: 7
 
+            # compose.yaml runs the shop with APP_DEBUG=1, which shows Symfony's error page instead of
+            # the storefront's 404 page that the platform tests expect. Recreate only the shopware
+            # container without it; the package tests above keep running as before. An explicit -f
+            # list skips the automatic compose.override.yaml, so it is listed as well.
+            - name: Turn off debug mode for the platform tests
+              run: |
+                  cat > compose.platform.yaml <<'EOF'
+                  services:
+                      shopware:
+                          environment:
+                              APP_DEBUG: 0
+                  EOF
+                  docker compose -f compose.yaml -f compose.override.yaml -f compose.platform.yaml up --wait --no-deps shopware
+
             # The platform's tests of the same version.
             - name: Checkout platform acceptance tests ${{ matrix.SHOPWARE_VERSION }}
               uses: actions/checkout@v7
