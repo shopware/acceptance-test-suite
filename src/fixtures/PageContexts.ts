@@ -5,7 +5,7 @@ import type { User } from "../types/ShopwareTypes";
 import { isThemeCompiled } from "../services/ShopInfo";
 import { clearDelayedCache } from "../services/Cache";
 import { createNewAdminPageContext, hideSymfonyToolbarOnReload, loginToAdministration } from "../services/AdminLoginHelper";
-import { LanguageHelper, setCurrentContext } from "../services/LanguageHelper";
+import { LanguageHelper, setCurrentContext, translate } from "../services/LanguageHelper";
 import { getLocale } from "../services/ShopwareDataHelpers";
 
 /** Reserved so the fixture fails with its own message before Playwright's generic fixture timeout. */
@@ -81,7 +81,7 @@ export const test = base.extend<Omit<FixtureTypes, "AdminSession">, PageContextW
         { scope: "worker" },
     ],
 
-    AdminPage: async ({ AdminSession, CustomTranslationResources }, use) => {
+    AdminPage: async ({ AdminSession, AdminApiContext, CustomTranslationResources }, use) => {
         const locale = getLocale();
         const languageHelper = await LanguageHelper.createInstance(locale, CustomTranslationResources);
 
@@ -90,13 +90,24 @@ export const test = base.extend<Omit<FixtureTypes, "AdminSession">, PageContextW
         const page = await AdminSession.context.newPage();
         hideSymfonyToolbarOnReload(page);
 
-        await page.goto("./");
-        await page.waitForURL((url) => url.hash.startsWith("#/") && !url.hash.startsWith("#/login"));
-        await expect(page.getByText(AdminSession.user.firstName + " " + AdminSession.user.lastName).first()).toBeVisible({ timeout: 60000 });
-        await expect(page.locator(".sw-skeleton")).toHaveCount(0);
-
         LanguageHelper.setForContext(page.context() as unknown as Record<string, unknown>, languageHelper);
         setCurrentContext(page.context() as unknown as Record<string, unknown>);
+
+        await page.goto("./");
+
+        // The Administration only renews its token while one of its pages is open. When the worker ran without
+        // one for longer than the token lives (10 minutes by default), the session is gone and the login page shows.
+        const userName = page.getByText(AdminSession.user.firstName + " " + AdminSession.user.lastName).first();
+        const loginButton = page.getByRole("button", { name: translate("administration:login:loginButton"), exact: true });
+        await expect(userName.or(loginButton)).toBeVisible({ timeout: 60000 });
+        if (await loginButton.isVisible()) {
+            await loginToAdministration(page, AdminSession.user, AdminApiContext);
+        }
+
+        await page.waitForURL((url) => url.hash.startsWith("#/") && !url.hash.startsWith("#/login"));
+        await expect(userName).toBeVisible({ timeout: 60000 });
+        await expect(page.locator(".sw-skeleton")).toHaveCount(0);
+
         await use(page);
         await page.close();
         setCurrentContext(null);
