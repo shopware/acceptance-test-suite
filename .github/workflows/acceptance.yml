@@ -1,0 +1,393 @@
+name: Acceptance
+# Runs the package's own tests and the shopware/shopware platform acceptance tests:
+# the released versions on the Docker test image, trunk through setup-shopware.
+
+on:
+    pull_request:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    versions:
+        name: Determine Shopware versions to test
+        runs-on: ubuntu-24.04
+        outputs:
+            first-version: ${{ steps.versions.outputs.first-version }}
+            latest-version: ${{ steps.versions.outputs.latest-version }}
+            lts-latest-version: ${{ steps.versions.outputs.lts-latest-version }}
+            package-tests-matrix: ${{ steps.package-tests-matrix.outputs.matrix }}
+        steps:
+            - name: Generate versions
+              id: versions
+              uses: shopware/github-actions/versions@main
+
+            # Right after a minor's first release, first and latest are the same version: test it once,
+            # as latest. A matrix `exclude` does not apply to `include` entries, so the list is built here.
+            - name: Generate package test matrix
+              id: package-tests-matrix
+              env:
+                  LTS_LATEST: ${{ steps.versions.outputs.lts-latest-version }}
+                  FIRST: ${{ steps.versions.outputs.first-version }}
+                  LATEST: ${{ steps.versions.outputs.latest-version }}
+              run: |
+                  set -euo pipefail
+                  MATRIX=$(jq -cn '{include: [
+                    {SHOPWARE_VERSION: env.LTS_LATEST, SHOPWARE_VERSION_ID: "lts-latest", PORT: 8011},
+                    {SHOPWARE_VERSION: env.FIRST, SHOPWARE_VERSION_ID: "first", PORT: 8021},
+                    {SHOPWARE_VERSION: env.LATEST, SHOPWARE_VERSION_ID: "latest", PORT: 8031}
+                  ] | map(select(.SHOPWARE_VERSION_ID != "first" or env.FIRST != env.LATEST))}')
+                  jq . <<<"$MATRIX"
+                  echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+
+    lint:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: "lts/*"
+                  cache: "npm"
+            - run: npm ci
+            - run: npm run lint
+            - run: npm run typecheck
+
+    # ATS only provides the installer with the InstallPage fixture, so the platform's Install
+    # project can only be affected by changes to its file. Manual runs always include it.
+    changes:
+        name: Check for InstallPage changes
+        runs-on: ubuntu-24.04
+        outputs:
+            install: ${{ steps.check.outputs.install }}
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  # The PR merge commit and its first parent, the base branch.
+                  fetch-depth: 2
+                  persist-credentials: false
+
+            - name: Check src/fixtures/PageContexts.ts
+              id: check
+              run: |
+                  if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet HEAD^1 HEAD -- src/fixtures/PageContexts.ts; then
+                      echo "install=true" >> "$GITHUB_OUTPUT"
+                  else
+                      echo "install=false" >> "$GITHUB_OUTPUT"
+                  fi
+
+    build-package:
+        name: Build ATS package
+        runs-on: ubuntu-24.04
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  # npm ci runs the PR's and its dependencies' scripts; keep the token out of .git/config.
+                  persist-credentials: false
+
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: "lts/*"
+                  cache: "npm"
+
+            # npm ci builds dist/ through the `prepare` script, so pack without running it again.
+            - name: Build and pack
+              run: |
+                  npm ci
+                  # npm pack picks the file name; read it from its JSON output and rename to a fixed one.
+                  file=$(npm pack --ignore-scripts --json | jq -r '.[0].filename')
+                  mv "$file" acceptance-test-suite.tgz
+
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: ats-package
+                  path: acceptance-test-suite.tgz
+                  retention-days: 1
+
+            # Publishes the package to pkg.pr.new - acceptance-test-suite.tgz is not in `files`, 
+            # so it is not included. A failure here must not prevent tests that need this job's artifact.
+            - name: Publish to pkg.pr.new
+              continue-on-error: true
+              run: npx pkg-pr-new publish
+
+    # Tests package tests, followed by the shopware Platform project on the same shop.
+    package-tests:
+        name: package (${{ matrix.SHOPWARE_VERSION }}, ${{ matrix.SHOPWARE_VERSION_ID }})
+        timeout-minutes: 60
+        runs-on: ubuntu-latest
+        needs: [versions, build-package]
+        permissions:
+            contents: read
+            packages: read
+        # One output per matrix entry: an output set by several entries keeps only one value.
+        outputs:
+            lts-latest: ${{ steps.package-tests.outputs.lts-latest }}
+            first: ${{ steps.package-tests.outputs.first }}
+            latest: ${{ steps.package-tests.outputs.latest }}
+        strategy:
+            fail-fast: false
+            matrix: ${{ fromJSON(needs.versions.outputs.package-tests-matrix) }}
+        env:
+            WEBSERVER_COMMAND: "" # this will disable the log output
+            SHOPWARE_VERSION: ${{ matrix.SHOPWARE_VERSION }}
+            SHOPWARE_BUILD_SOURCE: "tag"
+            PORT: ${{ matrix.PORT }}
+            APP_URL: http://localhost:${{ matrix.PORT }}
+        steps:
+            - uses: actions/checkout@v7
+
+            - id: changed-test-files
+              uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
+              with:
+                  files: |
+                      tests/**/*.spec.ts
+
+            - name: Login into Github Container Registry
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+
+            # compose.yaml disables the HTTP cache; the platform tests run with it enabled.
+            # docker compose merges compose.override.yaml on its own; it changes only the container
+            # environment, so the image is not rebuilt.
+            - name: Enable the HTTP cache
+              run: |
+                  cat > compose.override.yaml <<'EOF'
+                  services:
+                      init:
+                          environment:
+                              SHOPWARE_HTTP_CACHE_ENABLED: 1
+                      shopware:
+                          environment:
+                              SHOPWARE_HTTP_CACHE_ENABLED: 1
+                  EOF
+
+            - name: Start Shopware ${{ matrix.SHOPWARE_VERSION }}
+              run: docker compose up --pull=always --quiet-pull --wait
+
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: "lts/*"
+                  cache: "npm"
+
+            - name: Install dependencies
+              run: npm ci
+
+            - name: Install Playwright Browsers
+              run: npx playwright install --with-deps
+
+            - name: Run Playwright tests against Shopware ${{ matrix.SHOPWARE_VERSION }}
+              run: npx playwright test --repeat-each 2
+
+            - name: Execute changed testcases repeatedly ${{ matrix.SHOPWARE_VERSION }}
+              if: steps.changed-test-files.outputs.all_changed_files_count > 0
+              run: >-
+                  npx playwright test
+                  --repeat-each 10
+                  ${{ steps.changed-test-files.outputs.all_changed_files }}
+
+            - name: Run existing storefront coverage
+              env:
+                  SHOPWARE_STOREFRONT_URL: http://localhost:${{ matrix.PORT }}
+              run: npx playwright test --project=existing-storefront --workers=1 --retries=0 --repeat-each=2 --output=test-results/existing-storefront
+
+            # Read by the trunk platform-acceptance jobs, which run only when the package tests passed.
+            - name: Mark the package tests as passed
+              id: package-tests
+              run: echo "${{ matrix.SHOPWARE_VERSION_ID }}=passed" >> "$GITHUB_OUTPUT"
+
+            - uses: actions/upload-artifact@v7
+              if: always()
+              with:
+                  name: playwright-report-${{ matrix.SHOPWARE_VERSION_ID }}
+                  path: test-results/
+                  retention-days: 7
+
+            # The platform's tests of the same version.
+            - name: Checkout platform acceptance tests ${{ matrix.SHOPWARE_VERSION }}
+              uses: actions/checkout@v7
+              with:
+                  repository: shopware/shopware
+                  ref: ${{ matrix.SHOPWARE_VERSION }}
+                  path: platform
+                  sparse-checkout: tests/acceptance
+                  persist-credentials: false
+
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 26
+
+            - name: Download Build job artifact
+              uses: actions/download-artifact@v7
+              with:
+                  name: ats-package
+                  path: ${{ runner.temp }}/ats-package
+
+            - name: Install Build job artifact
+              working-directory: platform/tests/acceptance
+              run: |
+                  npm install --no-audit --no-fund "$RUNNER_TEMP/ats-package/acceptance-test-suite.tgz"
+                  # Check that npm recorded the tarball as the dependency's source.
+                  spec=$(node -p "require('./package.json').dependencies['@shopware-ag/acceptance-test-suite']")
+                  echo "@shopware-ag/acceptance-test-suite: $spec"
+                  if [[ "$spec" != file:*acceptance-test-suite.tgz ]]; then
+                      echo "::error::The PR's ATS build was not installed (got '$spec')."
+                      exit 1
+                  fi
+
+            # The system packages were installed for the package tests above.
+            - name: Install Playwright browsers for the platform tests
+              working-directory: platform/tests/acceptance
+              run: npx playwright install chromium
+
+            # Not sharded: the package tests above already run on this shop.
+            - name: Run Platform acceptance tests
+              working-directory: platform/tests/acceptance
+              env:
+                  # The compose file's Mailpit, published on the host.
+                  MAILPIT_BASE_URL: http://localhost:8013
+              run: npx playwright test --project=Platform --workers=4
+
+            - uses: actions/upload-artifact@v7
+              if: always() && hashFiles('platform/tests/acceptance/test-results/**/trace.zip') != ''
+              with:
+                  name: ats-Platform-${{ matrix.SHOPWARE_VERSION_ID }}
+                  path: platform/tests/acceptance/test-results/
+                  retention-days: 3
+
+    platform-acceptance:
+        name: ${{ matrix.project }} ${{ matrix.shopware }} ${{ matrix.shard }}/${{ matrix.project == 'Install' && 1 || 3 }}
+        needs: [versions, changes, build-package, package-tests]
+        # Only when the package tests passed on every Docker version; the package-tests jobs' own platform
+        # tests do not decide this. first has no package tests of its own when it equals latest.
+        if: >-
+            !cancelled()
+            && needs.changes.result == 'success'
+            && needs.build-package.result == 'success'
+            && needs.package-tests.outputs.lts-latest == 'passed'
+            && (needs.package-tests.outputs.first == 'passed'
+                || needs.versions.outputs.first-version == needs.versions.outputs.latest-version)
+            && needs.package-tests.outputs.latest == 'passed'
+        runs-on: ubuntu-24.04
+        timeout-minutes: 40
+        # Job-level, as multiple steps require these values.
+        env:
+            # The administration build peaks just above Node's default heap limit of ~2 GB.
+            NODE_OPTIONS: "--max-old-space-size=4096"
+            MAILER_DSN: smtp://localhost:1025
+            MAILPIT_BASE_URL: http://localhost:8025
+            SHOPWARE_HTTP_CACHE_ENABLED: "1"
+            SHOPWARE_DISABLE_UPDATE_CHECK: "true"
+            ENABLE_SERVICES: "0"
+            SHARD_COUNT: ${{ matrix.project == 'Install' && 1 || 3 }}
+            EXTRA_OPTIONS: ${{ matrix.project == 'Install' && '--trace=retain-on-failure' || '' }}
+        strategy:
+            fail-fast: false
+            # The platform's PR matrix (.github/bin/generate-acceptance-matrix.php, profile ''):
+            # Platform in 3 shards, Install in 1, the latter only when the `changes` job says so.
+            matrix:
+                shopware: [trunk]
+                project: [Platform, Install]
+                shard: [1, 2, 3]
+                exclude:
+                    - project: Install
+                      shard: 2
+                    - project: Install
+                      shard: 3
+                    - project: ${{ needs.changes.outputs.install == 'true' && 'none' || 'Install' }}
+                # No `include` for the per-project settings: when Install is excluded, an include
+                # entry for it would be added as a job of its own. They are set in `env` instead.
+        steps:
+            - name: Start mailpit
+              run: docker run --name mailpit -p 1025:1025 -p 8025:8025 -d docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+
+            - name: Setup Shopware ${{ matrix.shopware }}
+              uses: shopware/setup-shopware@main
+              with:
+                  npm-version: 11.8.0
+                  shopware-version: ${{ matrix.shopware }}
+                  install: ${{ matrix.project != 'Install' }}
+                  install-admin: true
+                  install-storefront: true
+                  # build:js requires a database the Install scenario lacks.
+                  skip-js-build: ${{ matrix.project == 'Install' }}
+                  env: prod
+                  php-version: "8.2"
+
+            # The Install project installs Shopware through the web installer, so only build
+            # the assets and serve the uninstalled shop.
+            - name: Build assets
+              if: ${{ matrix.project == 'Install' }}
+              run: |
+                  mkdir -p config/jwt
+                  composer run build:js:admin
+                  composer npm:storefront run production # build:js requires a database
+                  (cd src/Storefront/Resources/app/storefront && node copy-to-vendor.js)
+
+            # setup-shopware only starts a server when it also installs Shopware
+            - name: Start webserver
+              if: ${{ matrix.project == 'Install' }}
+              env:
+                  SYMFONY_DAEMON: "1"
+                  SYMFONY_NO_TLS: "1"
+                  SYMFONY_ALLOW_HTTP: "1"
+                  SYMFONY_PORT: "8000"
+                  SYMFONY_ALLOW_ALL_IP: "1"
+              run: symfony server:start
+
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 26
+
+            - name: Download Build job artifact
+              uses: actions/download-artifact@v7
+              with:
+                  name: ats-package
+                  path: ${{ runner.temp }}/ats-package
+
+            - name: Install Build job artifact
+              working-directory: tests/acceptance
+              run: |
+                  npm install --no-audit --no-fund "$RUNNER_TEMP/ats-package/acceptance-test-suite.tgz"
+                  # Check that npm recorded the tarball as the dependency's source.
+                  spec=$(node -p "require('./package.json').dependencies['@shopware-ag/acceptance-test-suite']")
+                  echo "@shopware-ag/acceptance-test-suite: $spec"
+                  if [[ "$spec" != file:*acceptance-test-suite.tgz ]]; then
+                      echo "::error::The PR's ATS build was not installed (got '$spec')."
+                      exit 1
+                  fi
+
+            - name: Install Playwright browsers
+              uses: ./.github/actions/playwright-install
+              with:
+                  working-directory: tests/acceptance
+
+            - name: Run ${{ matrix.project }} acceptance tests
+              working-directory: tests/acceptance
+              run: >-
+                  npx playwright test
+                  --project=${{ matrix.project }}
+                  --workers=4
+                  --shard=${{ matrix.shard }}/$SHARD_COUNT
+                  $EXTRA_OPTIONS
+
+            - uses: actions/upload-artifact@v7
+              if: always() && hashFiles('tests/acceptance/test-results/**/trace.zip') != ''
+              with:
+                  name: ats-${{ matrix.project }}-${{ matrix.shopware }}-${{ matrix.shard }}
+                  path: tests/acceptance/test-results/
+                  retention-days: 3
+
+    # Single required check for lint and all package and platform test jobs.
+    acceptance-check:
+        name: acceptance-check
+        if: always()
+        needs: [lint, package-tests, platform-acceptance]
+        runs-on: ubuntu-latest
+        steps:
+            - name: Decide whether the needed jobs succeeded or failed
+              uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
+              with:
+                  jobs: ${{ toJSON(needs) }}

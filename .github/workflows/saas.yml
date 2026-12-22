@@ -1,0 +1,36 @@
+name: SaaS acceptance
+on:
+    pull_request:
+    workflow_dispatch:
+
+jobs:
+    saas:
+        timeout-minutes: 15
+        runs-on: ubuntu-latest
+        concurrency: saas # only allow one job at a time
+        env:
+            APP_URL: ${{ secrets.SAAS_APP_URL }}
+            SHOPWARE_ADMIN_USERNAME: ${{ secrets.SAAS_SHOPWARE_ADMIN_USERNAME }}
+            SHOPWARE_ADMIN_PASSWORD: ${{ secrets.SAAS_SHOPWARE_ADMIN_PASSWORD }}
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: "lts/*"
+                  cache: "npm"
+            - name: Install dependencies
+              run: npm ci
+            - name: Install Playwright Browsers
+              run: npx playwright install --with-deps
+            - name: Run Playwright tests
+              run: npx playwright test
+            - name: Run existing storefront coverage
+              env:
+                  SHOPWARE_STOREFRONT_URL: ${{ env.APP_URL }}
+              run: npx playwright test --project=existing-storefront --workers=1 --retries=0 --output=test-results/existing-storefront
+            - uses: actions/upload-artifact@v7
+              if: always()
+              with:
+                  name: playwright-report-saas
+                  path: test-results/
+                  retention-days: 1
