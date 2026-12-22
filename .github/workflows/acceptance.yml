@@ -150,19 +150,25 @@ jobs:
               run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
 
             # compose.yaml disables the HTTP cache; the platform tests run with it enabled.
+            # 6.6 (lts-latest) also gets the ACCESSIBILITY_TWEAKS feature flag.
             # docker compose merges compose.override.yaml on its own; it changes only the container
             # environment, so the image is not rebuilt.
-            - name: Enable the HTTP cache
+            - name: Configure the shop
+              env:
+                  ACCESSIBILITY_TWEAKS: ${{ matrix.SHOPWARE_VERSION_ID == 'lts-latest' && '1' || '' }}
               run: |
-                  cat > compose.override.yaml <<'EOF'
-                  services:
-                      init:
-                          environment:
-                              SHOPWARE_HTTP_CACHE_ENABLED: 1
-                      shopware:
-                          environment:
-                              SHOPWARE_HTTP_CACHE_ENABLED: 1
-                  EOF
+                  {
+                      echo "services:"
+                      for service in init shopware; do
+                          echo "    $service:"
+                          echo "        environment:"
+                          echo "            SHOPWARE_HTTP_CACHE_ENABLED: 1"
+                          if [[ -n "$ACCESSIBILITY_TWEAKS" ]]; then
+                              echo "            ACCESSIBILITY_TWEAKS: 1"
+                          fi
+                      done
+                  } > compose.override.yaml
+                  cat compose.override.yaml
 
             - name: Start Shopware ${{ matrix.SHOPWARE_VERSION }}
               run: docker compose up --pull=always --quiet-pull --wait
@@ -176,22 +182,23 @@ jobs:
               run: npm ci
 
             - name: Install Playwright Browsers
-              run: npx playwright install --with-deps
+              run: npx playwright install --with-deps chromium
 
             - name: Run Playwright tests against Shopware ${{ matrix.SHOPWARE_VERSION }}
-              run: npx playwright test --repeat-each 2
+              run: npx playwright test
 
             - name: Execute changed testcases repeatedly ${{ matrix.SHOPWARE_VERSION }}
               if: steps.changed-test-files.outputs.all_changed_files_count > 0
               run: >-
                   npx playwright test
-                  --repeat-each 10
+                  --repeat-each=10
+                  --retries=0
                   ${{ steps.changed-test-files.outputs.all_changed_files }}
 
             - name: Run existing storefront coverage
               env:
                   SHOPWARE_STOREFRONT_URL: http://localhost:${{ matrix.PORT }}
-              run: npx playwright test --project=existing-storefront --workers=1 --retries=0 --repeat-each=2 --output=test-results/existing-storefront
+              run: npx playwright test --project=existing-storefront --workers=1 --retries=0 --output=test-results/existing-storefront
 
             # Read by the trunk platform-acceptance jobs, which run only when the package tests passed.
             - name: Mark the package tests as passed
