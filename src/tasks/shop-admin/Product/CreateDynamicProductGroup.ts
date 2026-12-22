@@ -15,7 +15,7 @@ export const CreateDynamicProductGroup = base.extend<
                 await ShopAdmin.goesTo(AdminDynamicProductGroupDetail.url());
                 await ShopAdmin.fillsIn(AdminDynamicProductGroupDetail.nameInput, name);
                 // New groups start with the platform's "Product is equal to" condition.
-                await AdminDynamicProductGroupDetail.productInput.click();
+                await AdminDynamicProductGroupDetail.productSelection.click();
                 await ShopAdmin.fillsIn(AdminDynamicProductGroupDetail.productInput, product.productNumber);
                 await AdminDynamicProductGroupDetail.productOption(product.name).click();
                 await ShopAdmin.presses(AdminDynamicProductGroupDetail.saveButton);
