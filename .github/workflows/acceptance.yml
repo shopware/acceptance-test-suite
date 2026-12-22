@@ -257,12 +257,14 @@ jobs:
               run: npx playwright install chromium
 
             # Not sharded: the package tests above already run on this shop.
+            # No --workers: each tag's config sets its own. 6.6 uses one worker on CI, because its
+            # tests start Chromium on the fixed port 9222 and parallel workers collide on it.
             - name: Run Platform acceptance tests
               working-directory: platform/tests/acceptance
               env:
                   # The compose file's Mailpit, published on the host.
                   MAILPIT_BASE_URL: http://localhost:8013
-              run: npx playwright test --project=Platform --workers=4
+              run: npx playwright test --project=Platform
 
             - uses: actions/upload-artifact@v7
               if: always() && hashFiles('platform/tests/acceptance/test-results/**/trace.zip') != ''
