@@ -1,11 +1,11 @@
-name: SaaS acceptance
+name: SaaS
 on:
     pull_request:
     workflow_dispatch:
 
 jobs:
     saas:
-        timeout-minutes: 15
+        timeout-minutes: 30
         runs-on: ubuntu-latest
         concurrency: saas # only allow one job at a time
         env:
@@ -14,6 +14,11 @@ jobs:
             SHOPWARE_ADMIN_PASSWORD: ${{ secrets.SAAS_SHOPWARE_ADMIN_PASSWORD }}
         steps:
             - uses: actions/checkout@v7
+            - id: changed-test-files
+              uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
+              with:
+                  files: |
+                      tests/**/*.spec.ts
             - uses: actions/setup-node@v7
               with:
                   node-version: "lts/*"
@@ -24,6 +29,14 @@ jobs:
               run: npx playwright install --with-deps
             - name: Run Playwright tests
               run: npx playwright test
+
+            - name: Repeat changed tests 10x
+              if: steps.changed-test-files.outputs.any_changed == 'true'
+              run: >-
+                  npx playwright test
+                  --repeat-each=10
+                  --retries=0
+                  ${{ steps.changed-test-files.outputs.all_changed_files }}
             - name: Run existing storefront coverage
               env:
                   SHOPWARE_STOREFRONT_URL: ${{ env.APP_URL }}
