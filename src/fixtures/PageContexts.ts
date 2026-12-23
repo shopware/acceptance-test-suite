@@ -199,6 +199,8 @@ export const test = base.extend<Omit<FixtureTypes, "AdminSession">, PageContextW
         }
     },
 
+    // A page without an admin or storefront session, for the web installer of a shop that is not installed yet.
+    // shopware/shopware's Install acceptance project uses it.
     InstallPage: async ({ browser, CustomTranslationResources }, use) => {
         const locale = getLocale();
         const languageHelper = await LanguageHelper.createInstance(locale, CustomTranslationResources);

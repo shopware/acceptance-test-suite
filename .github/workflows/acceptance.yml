@@ -1,6 +1,6 @@
 name: Acceptance
 # Runs the package's own tests on the Docker test image, then the shopware/shopware platform
-# acceptance tests with the PR's build on trunk and the LTS through setup-shopware.
+# acceptance tests with the PR's build on trunk and the 6.6.x branch through setup-shopware.
 
 on:
     pull_request:
@@ -59,7 +59,7 @@ jobs:
 
     # ATS only provides the platform's Install project with the InstallPage fixture, so the
     # Install project can only be affected by changes, there. Manual runs always include it.
-    changes:
+    install-changes:
         name: Check for InstallPage changes
         runs-on: ubuntu-24.04
         outputs:
@@ -116,7 +116,7 @@ jobs:
 
     # The package's own tests (tests/ in this repository) on the Docker test image.
     package-tests:
-        name: package (${{ matrix.SHOPWARE_VERSION }}, ${{ matrix.SHOPWARE_VERSION_ID }})
+        name: Package (${{ matrix.SHOPWARE_VERSION }}, ${{ matrix.SHOPWARE_VERSION_ID }})
         timeout-minutes: 25
         runs-on: ubuntu-latest
         needs: [versions]
@@ -181,11 +181,11 @@ jobs:
                   path: test-results/
                   retention-days: 7
 
-    # The shopware/shopware acceptance tests with the PR's build, on trunk and on the LTS, whose
-    # compatibility ATS keeps. Runs only when the package tests passed on every version.
+    # The shopware/shopware acceptance tests with the PR's build, on trunk and on the 6.6.x branch,
+    # the LTS whose compatibility ATS keeps. Runs only when the package tests passed on every version.
     platform-acceptance:
-        name: ${{ matrix.project }} ${{ matrix.shopware }} ${{ matrix.shard }}/${{ matrix.project == 'Install' && 1 || 3 }}
-        needs: [versions, changes, build-package, package-tests]
+        name: ${{ matrix.project }} (${{ matrix.shopware }}, shard ${{ matrix.shard }}/${{ matrix.project == 'Install' && 1 || 3 }})
+        needs: [install-changes, build-package, package-tests]
         runs-on: ubuntu-24.04
         timeout-minutes: 40
         # Job-level, as multiple steps require these values.
@@ -202,11 +202,11 @@ jobs:
         strategy:
             fail-fast: false
             # The platform's PR matrix (.github/bin/generate-acceptance-matrix.php, profile ''):
-            # Platform in 3 shards, Install in 1, the latter only when the `changes` job says so.
+            # Platform in 3 shards, Install in 1, the latter only when the `install-changes` job says so.
             matrix:
                 shopware:
                     - trunk
-                    - ${{ needs.versions.outputs.lts-latest-version }}
+                    - 6.6.x
                 project: [Platform, Install]
                 shard: [1, 2, 3]
                 exclude:
@@ -214,12 +214,12 @@ jobs:
                       shard: 2
                     - project: Install
                       shard: 3
-                    - project: ${{ needs.changes.outputs.install == 'true' && 'none' || 'Install' }}
+                    - project: ${{ needs.install-changes.outputs.install == 'true' && 'none' || 'Install' }}
                 # No `include` for the per-project settings: when Install is excluded, an include
                 # entry for it would be added as a job of its own. They are set in `env` instead.
         steps:
             # The 6.6 platform tests expect the ACCESSIBILITY_TWEAKS feature flag. 
-            - name: Enable ACCESSIBILITY_TWEAKS for the LTS
+            - name: Enable ACCESSIBILITY_TWEAKS for 6.6
               if: ${{ matrix.shopware != 'trunk' }}
               run: echo "ACCESSIBILITY_TWEAKS=1" >> "$GITHUB_ENV"
 
@@ -281,7 +281,7 @@ jobs:
                       exit 1
                   fi
 
-            # Inline instead of the platform's ./.github/actions/playwright-install: LTS tags lack it.
+            # Inline instead of the platform's ./.github/actions/playwright-install: the 6.6.x branch lacks it.
             # timeout cannot stop the apt-get that Playwright runs through sudo, so it can outlive a
             # timed-out attempt and keep holding the lock.
             - name: Wait for the dpkg lock instead of failing on it
@@ -295,8 +295,7 @@ jobs:
                   # The explicit update accepts changed release info, which Playwright's own update does not.
                   command: timeout 10m bash -c 'sudo apt-get update --allow-releaseinfo-change && npx playwright install --with-deps chromium'
 
-            # No --workers: each version's config sets its own. 6.6 uses one worker on CI, because its
-            # tests start Chromium on the fixed port 9222 and parallel workers collide on it.
+            # No --workers: each platform version's playwright.config.ts sets its own. 
             - name: Run ${{ matrix.project }} acceptance tests
               working-directory: tests/acceptance
               run: >-
