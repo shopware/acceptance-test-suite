@@ -12,12 +12,18 @@ export const CreateDynamicProductGroup = base.extend<
     CreateDynamicProductGroup: async ({ ShopAdmin, AdminDynamicProductGroupDetail, TestDataService }, use) => {
         const task = (name: string, product: Pick<Product, "name" | "productNumber">) => {
             return async function CreateDynamicProductGroup() {
+                // The create page replaces its entity once the product custom fields load, which clears an earlier name.
+                const customFieldsLoaded = ShopAdmin.page.waitForResponse(
+                    (response) => response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/api/search/custom-field")
+                );
                 await ShopAdmin.goesTo(AdminDynamicProductGroupDetail.url());
+                ShopAdmin.expects((await customFieldsLoaded).ok()).toBeTruthy();
                 await ShopAdmin.fillsIn(AdminDynamicProductGroupDetail.nameInput, name);
                 // New groups start with the platform's "Product is equal to" condition.
                 await AdminDynamicProductGroupDetail.productSelection.click();
                 await ShopAdmin.fillsIn(AdminDynamicProductGroupDetail.productInput, product.productNumber);
                 await AdminDynamicProductGroupDetail.productOption(product.name).click();
+                await ShopAdmin.expects(AdminDynamicProductGroupDetail.nameInput).toHaveValue(name);
                 await ShopAdmin.presses(AdminDynamicProductGroupDetail.saveButton);
                 await ShopAdmin.expects(ShopAdmin.page).toHaveURL(AdminDynamicProductGroupDetail.detailUrl);
 
