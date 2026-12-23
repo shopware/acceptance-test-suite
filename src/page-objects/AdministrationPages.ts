@@ -374,7 +374,7 @@ export const test = base.extend<FixtureTypes>({
     AdminDataSharingConsentModal: async ({ AdminPage }, use) => {
         await use(new DataSharingConsentModal(AdminPage));
     },
-    AdminDynamicProductGroupDetail: async ({ AdminPage }, use) => {
-        await use(new DynamicProductGroupDetail(AdminPage));
+    AdminDynamicProductGroupDetail: async ({ AdminPage, InstanceMeta }, use) => {
+        await use(new DynamicProductGroupDetail(AdminPage, InstanceMeta));
     },
 });
