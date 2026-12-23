@@ -4,7 +4,36 @@ on:
     workflow_dispatch:
 
 jobs:
+    # SaaS job is skipped when a PR only changes docs, skills, agent settings
+    # or other workflows. A `paths` filter would leave the required check pending, while a
+    # skipped job passes. Manual runs always run it.
+    changes:
+        name: Check for relevant changes
+        runs-on: ubuntu-24.04
+        outputs:
+            run: ${{ steps.check.outputs.run }}
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  # The PR merge commit and its first parent, the base branch.
+                  fetch-depth: 2
+                  persist-credentials: false
+
+            - name: Check for changes outside the denylist
+              id: check
+              run: |
+                  deny=(':(glob,exclude)**/*.md' ':(exclude)LICENSE' ':(exclude)skills' ':(exclude).claude' ':(exclude).codex' ':(exclude).github')
+                  if [[ "$GITHUB_EVENT_NAME" != pull_request ]] \
+                      || ! git diff --quiet HEAD^1 HEAD -- . "${deny[@]}" \
+                      || ! git diff --quiet HEAD^1 HEAD -- .github/workflows/saas.yml; then
+                      echo "run=true" >> "$GITHUB_OUTPUT"
+                  else
+                      echo "run=false" >> "$GITHUB_OUTPUT"
+                  fi
+
     saas:
+        needs: [changes]
+        if: ${{ needs.changes.outputs.run == 'true' }}
         timeout-minutes: 30
         runs-on: ubuntu-latest
         concurrency: saas # only allow one job at a time

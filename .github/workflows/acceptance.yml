@@ -1,6 +1,7 @@
 name: Acceptance
 # Runs the package's own tests on the Docker test image, then the shopware/shopware platform
-# acceptance tests with the PR's build on trunk and the 6.6.x branch through setup-shopware.
+# acceptance tests with the PR's build on trunk and the 6.6.x branch through setup-shopware,
+# and its update tests from older releases to those branches.
 
 on:
     pull_request:
@@ -14,8 +15,39 @@ concurrency:
     cancel-in-progress: true
 
 jobs:
+    # Docs, skills, agent settings and other workflows cannot affect these tests: skip every job
+    # when a PR changes nothing else. A denylist, so a new path runs the tests rather than skipping
+    # them. A filter on the workflow's `paths` would leave its required check pending, while skipped
+    # jobs pass. Manual runs always run everything.
+    changes:
+        name: Check for relevant changes
+        runs-on: ubuntu-24.04
+        outputs:
+            run: ${{ steps.check.outputs.run }}
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  # The PR merge commit and its first parent, the base branch.
+                  fetch-depth: 2
+                  persist-credentials: false
+
+            - name: Check for changes outside the denylist
+              id: check
+              run: |
+                  deny=(':(glob,exclude)**/*.md' ':(exclude)LICENSE' ':(exclude)skills' ':(exclude).claude' ':(exclude).codex' ':(exclude).github')
+                  if [[ "$GITHUB_EVENT_NAME" != pull_request ]] \
+                      || ! git diff --quiet HEAD^1 HEAD -- . "${deny[@]}" \
+                      || ! git diff --quiet HEAD^1 HEAD -- .github/workflows/acceptance.yml; then
+                      echo "run=true" >> "$GITHUB_OUTPUT"
+                  else
+                      echo "run=false" >> "$GITHUB_OUTPUT"
+                  fi
+
+    # The jobs that need no other job depend on `changes`; the rest are skipped along with them.
     versions:
         name: Determine Shopware versions to test
+        needs: [changes]
+        if: ${{ needs.changes.outputs.run == 'true' }}
         runs-on: ubuntu-24.04
         outputs:
             first-version: ${{ steps.versions.outputs.first-version }}
@@ -26,6 +58,25 @@ jobs:
             - name: Generate versions
               id: versions
               uses: shopware/github-actions/versions@main
+
+            # The package and update tests use these versions as image tags and composer constraints;
+            # fail here with a clear error instead of later in those jobs when one is missing.
+            - name: Check the versions
+              env:
+                  LTS_LATEST: ${{ steps.versions.outputs.lts-latest-version }}
+                  FIRST: ${{ steps.versions.outputs.first-version }}
+                  LATEST: ${{ steps.versions.outputs.latest-version }}
+              run: |
+                  missing=0
+                  for name in LTS_LATEST FIRST LATEST; do
+                      if [[ -z "${!name}" ]]; then
+                          echo "::error::The versions action returned no $name version."
+                          missing=1
+                      else
+                          echo "$name: ${!name}"
+                      fi
+                  done
+                  exit "$missing"
 
             # Right after a minor's first release, first and latest are the same version: test it once,
             # as latest. A matrix `exclude` does not apply to `include` entries, so the list is built here.
@@ -46,6 +97,8 @@ jobs:
                   echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
 
     lint:
+        needs: [changes]
+        if: ${{ needs.changes.outputs.run == 'true' }}
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v7
@@ -61,6 +114,8 @@ jobs:
     # Install project can only be affected by changes, there. Manual runs always include it.
     install-changes:
         name: Check for InstallPage changes
+        needs: [changes]
+        if: ${{ needs.changes.outputs.run == 'true' }}
         runs-on: ubuntu-24.04
         outputs:
             install: ${{ steps.check.outputs.install }}
@@ -82,6 +137,8 @@ jobs:
 
     build-package:
         name: Build ATS package
+        needs: [changes]
+        if: ${{ needs.changes.outputs.run == 'true' }}
         runs-on: ubuntu-24.04
         steps:
             - uses: actions/checkout@v7
@@ -263,6 +320,10 @@ jobs:
               with:
                   node-version: 26
 
+            # setup-node replaces the npm that setup-shopware pinned; the platform's lockfiles expect this one.
+            - name: Install npm
+              run: npm install -g npm@11.8.0
+
             - name: Download Build job artifact
               uses: actions/download-artifact@v7
               with:
@@ -311,14 +372,221 @@ jobs:
                   path: tests/acceptance/test-results/
                   retention-days: 3
 
+    platform-update:
+        name: Update (${{ matrix.shopware }}, from ${{ matrix.from }})
+        needs: [versions, build-package, package-tests]
+        runs-on: ubuntu-24.04
+        timeout-minutes: 20
+        strategy:
+            fail-fast: false
+            # Fewer source versions than the platform's update jobs:
+            # 6.6 lts-latest -> trunk, the update across majors
+            # 6.7 first -> trunk, where PreUpdate seeds the oldest 6.7
+            # 6.6 latest -> 6.6.x, where ATS keeps compatibility
+            # `next` is the version the branch's code is given, so the old shop sees it as an update.
+            # Raise trunk's 'next' when trunk becomes the next major.
+            matrix:
+                include:
+                    - shopware: trunk
+                      next: "6.7"
+                      type: lts-latest
+                      from: ${{ needs.versions.outputs.lts-latest-version }}
+                    - shopware: trunk
+                      next: "6.7"
+                      type: first
+                      from: ${{ needs.versions.outputs.first-version }}
+                    - shopware: 6.6.x
+                      next: "6.6"
+                      type: latest
+                      from: ${{ needs.versions.outputs.lts-latest-version }}
+        env:
+            # For the scripts below, instead of inlining the matrix values.
+            SHOPWARE_BRANCH: ${{ matrix.shopware }}
+            SHOPWARE_HTTP_CACHE_ENABLED: 0
+            BLUE_GREEN_DEPLOYMENT: 1
+            SHOPWARE_DISABLE_UPDATE_CHECK: "0"
+            SHOPWARE_UPDATE_FROM: ${{ matrix.from }}
+            # The old shop finds the branch's code as this version in this path repository.
+            SW_RECOVERY_NEXT_VERSION: ${{ matrix.next }}.9999999.9999999
+            SW_RECOVERY_NEXT_BRANCH: ${{ matrix.next }}.9999999.9999999
+            SW_RECOVERY_REPOSITORY: '{"type": "path", "url": "${{ github.workspace }}/new-shopware/src/*", "options": { "symlink": true } }'
+        steps:
+            - name: Create shopware dirs
+              run: mkdir -p old-shopware new-shopware
+
+            # The branch's code, which provides the update and the acceptance tests. It is not installed.
+            - name: Setup new Shopware ${{ matrix.shopware }}
+              uses: shopware/setup-shopware@main
+              env:
+                  COMPOSER_ROOT_VERSION: ${{ matrix.next }}.9999999-dev
+              with:
+                  npm-version: 11.8.0
+                  shopware-version: ${{ matrix.shopware }}
+                  install-admin: true
+                  env: dev
+                  path: new-shopware
+                  # setup-shopware's default list without pcov, which nothing reads here; a leading colon disables
+                  # an extension. As in the platform's trunk job; keep in sync with the action's default.
+                  php-extensions: gd, xml, dom, curl, pdo, mysqli, mbstring, pdo_mysql, bcmath, zip, :pcov
+
+            - name: Install storefront dependencies
+              uses: shopware/github-actions/npm-ci-retry@main
+              with:
+                  working-directory: new-shopware
+                  command: composer run npm:storefront ci
+
+            - name: Build new shopware
+              working-directory: new-shopware
+              run: |
+                  composer run npm:storefront run production
+                  (cd src/Storefront/Resources/app/storefront && node copy-to-vendor.js)
+
+                  composer -d src/Core config version "${SW_RECOVERY_NEXT_VERSION}"
+                  composer -d src/Administration config version "${SW_RECOVERY_NEXT_VERSION}"
+                  composer -d src/Storefront config version "${SW_RECOVERY_NEXT_VERSION}"
+                  composer -d src/Elasticsearch config version "${SW_RECOVERY_NEXT_VERSION}"
+
+            - name: Checkout template
+              uses: actions/checkout@v7
+              with:
+                  repository: shopware/production
+                  path: old-shopware
+                  persist-credentials: false
+
+            # trunk updates a shop that runs in prod, like the shops that get updated in the field.
+            # 6.6.x keeps the environment of the setup above, as the platform's 6.6.x job does.
+            - name: Configure project root and environment
+              run: |
+                  echo "PROJECT_ROOT=${GITHUB_WORKSPACE}/old-shopware" >> "$GITHUB_ENV"
+                  if [[ "$SHOPWARE_BRANCH" == trunk ]]; then
+                      echo "APP_ENV=prod" >> "$GITHUB_ENV"
+                  fi
+
+            - name: Require shopware ${{ matrix.from }}
+              working-directory: old-shopware
+              run: |
+                  # Note: We expect to see vulnerabilities in the older versions we're using here.
+                  jq '.config.audit = { "block-insecure": false }' composer.json > composer.json.new
+                  mv composer.json.new composer.json
+
+                  composer require "shopware/core:${SHOPWARE_UPDATE_FROM}"
+
+            # setup-shopware only patches new-shopware; the old shop vendors its own composer/composer,
+            # which for older versions predates composer/composer#12856. Only the platform's 6.6.x job applies it.
+            - name: Patch vendored composer for modern GitHub tokens
+              if: ${{ matrix.shopware == '6.6.x' }}
+              uses: shopware/setup-shopware/patch-composer@main
+              with:
+                  path: old-shopware
+
+            - name: Install
+              working-directory: old-shopware
+              run: |
+                  sed -i -e "s/shopware.store.frw: '1'/shopware.store.frw: '0'/" config/services.yaml
+                  # As in the platform's update jobs: only trunk's passes this option.
+                  extra=""
+                  if [[ "$SHOPWARE_BRANCH" == trunk ]]; then
+                      extra="--skip-first-run-wizard"
+                  fi
+                  bin/console system:install --basic-setup $extra --drop-database --create-database
+
+            - name: Download latest WebInstaller
+              run: curl -fsSL https://github.com/shopware/web-installer/releases/latest/download/shopware-installer.phar.php -o old-shopware/public/shopware-installer.phar.php
+
+            - name: Start web server
+              working-directory: old-shopware
+              run: symfony server:start -d
+
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 26
+
+            # setup-node replaces the npm that setup-shopware pinned; the platform's lockfiles expect this one.
+            - name: Install npm
+              run: npm install -g npm@11.8.0
+
+            - name: Install test dependencies
+              uses: shopware/github-actions/npm-ci-retry@main
+              with:
+                  working-directory: new-shopware/tests/acceptance
+
+            - name: Download Build job artifact
+              uses: actions/download-artifact@v7
+              with:
+                  name: ats-package
+                  path: ${{ runner.temp }}/ats-package
+
+            - name: Install Build job artifact
+              working-directory: new-shopware/tests/acceptance
+              run: |
+                  npm install --no-audit --no-fund "$RUNNER_TEMP/ats-package/acceptance-test-suite.tgz"
+                  # Check that npm recorded the tarball as the dependency's source.
+                  spec=$(node -p "require('./package.json').dependencies['@shopware-ag/acceptance-test-suite']")
+                  echo "@shopware-ag/acceptance-test-suite: $spec"
+                  if [[ "$spec" != file:*acceptance-test-suite.tgz ]]; then
+                      echo "::error::The PR's ATS build was not installed (got '$spec')."
+                      exit 1
+                  fi
+
+            # As in platform-acceptance: the 6.6.x branch lacks the platform's playwright-install action.
+            - name: Wait for the dpkg lock instead of failing on it
+              run: echo 'DPkg::Lock::Timeout "300";' | sudo tee /etc/apt/apt.conf.d/99-dpkg-lock-timeout
+
+            - name: Install Playwright browsers
+              uses: shopware/github-actions/npm-ci-retry@main
+              with:
+                  working-directory: new-shopware/tests/acceptance
+                  command: timeout 10m bash -c 'sudo apt-get update --allow-releaseinfo-change && npx playwright install --with-deps chromium'
+
+            # Only trunk has the PreUpdate and PostUpdate projects. Separate output and report directories,
+            # so the update test run does not wipe these results; PostUpdate compares the created entities again.
+            - name: Create the update check data
+              if: ${{ matrix.shopware == 'trunk' }}
+              working-directory: new-shopware/tests/acceptance
+              env:
+                  PLAYWRIGHT_HTML_OUTPUT_DIR: pre-update-results/playwright-report
+              run: npx playwright test --project=PreUpdate --trace=on --output=pre-update-results/test-results
+
+            - name: Run update tests
+              working-directory: new-shopware/tests/acceptance
+              run: npx playwright test --project=Update --trace=on
+
+            - name: Run post-update tests
+              if: ${{ matrix.shopware == 'trunk' }}
+              working-directory: new-shopware/tests/acceptance
+              env:
+                  PLAYWRIGHT_HTML_OUTPUT_DIR: post-update-results/playwright-report
+              run: npx playwright test --project=PostUpdate --trace=on --output=post-update-results/test-results
+
+            # Diagnostics only: the shop log and the home page response show why the shop stopped answering.
+            - name: Show the shop log after a failure
+              if: failure()
+              working-directory: old-shopware
+              run: |
+                  curl -sS -o /dev/null -w 'Storefront home page: %{http_code} after %{time_total}s\n' --max-time 120 "${APP_URL}" || true
+                  tail -n 200 var/log/*.log || true
+
+            - uses: actions/upload-artifact@v7
+              if: always()
+              with:
+                  name: ats-Update-${{ matrix.shopware }}-${{ matrix.type }}-${{ matrix.from }}
+                  path: |
+                      new-shopware/tests/acceptance/test-results/
+                      new-shopware/tests/acceptance/pre-update-results/
+                      new-shopware/tests/acceptance/post-update-results/
+                      old-shopware/var/log/
+                  retention-days: 3
+
     # Single required check for lint and all package and platform test jobs.
     acceptance-check:
         name: acceptance-check
         if: always()
-        needs: [lint, package-tests, platform-acceptance]
+        needs: [changes, lint, package-tests, platform-acceptance, platform-update]
         runs-on: ubuntu-latest
         steps:
             - name: Decide whether the needed jobs succeeded or failed
               uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
               with:
+                  # The test jobs may only be skipped when nothing relevant changed.
+                  allowed-skips: ${{ needs.changes.outputs.run != 'true' && 'lint, package-tests, platform-acceptance, platform-update' || '' }}
                   jobs: ${{ toJSON(needs) }}
