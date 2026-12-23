@@ -25,6 +25,9 @@ export class DynamicProductGroupDetail implements PageObject {
     }
 
     productOption(name: string) {
-        return this.page.getByRole("listitem").filter({ has: this.page.getByText(name, { exact: true }) });
+        return this.page
+            .locator(".sw-select-result-list__content")
+            .getByRole("listitem")
+            .filter({ has: this.page.getByText(name, { exact: true }) });
     }
 }
