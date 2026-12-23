@@ -1,6 +1,6 @@
 name: Acceptance
-# Runs the package's own tests and the shopware/shopware platform acceptance tests:
-# the released versions on the Docker test image, trunk through setup-shopware.
+# Runs the package's own tests on the Docker test image, then the shopware/shopware platform
+# acceptance tests with the PR's build on trunk and the LTS through setup-shopware.
 
 on:
     pull_request:
@@ -57,8 +57,8 @@ jobs:
             - run: npm run lint
             - run: npm run typecheck
 
-    # ATS only provides the installer with the InstallPage fixture, so the platform's Install
-    # project can only be affected by changes to its file. Manual runs always include it.
+    # ATS only provides the platform's Install project with the InstallPage fixture, so the
+    # Install project can only be affected by changes, there. Manual runs always include it.
     changes:
         name: Check for InstallPage changes
         runs-on: ubuntu-24.04
@@ -106,7 +106,7 @@ jobs:
               with:
                   name: ats-package
                   path: acceptance-test-suite.tgz
-                  retention-days: 1
+                  retention-days: 3
 
             # Publishes the package to pkg.pr.new - acceptance-test-suite.tgz is not in `files`, 
             # so it is not included. A failure here must not prevent tests that need this job's artifact.
@@ -114,20 +114,15 @@ jobs:
               continue-on-error: true
               run: npx pkg-pr-new publish
 
-    # Tests package tests, followed by the shopware Platform project on the same shop.
+    # The package's own tests (tests/ in this repository) on the Docker test image.
     package-tests:
         name: package (${{ matrix.SHOPWARE_VERSION }}, ${{ matrix.SHOPWARE_VERSION_ID }})
-        timeout-minutes: 60
+        timeout-minutes: 25
         runs-on: ubuntu-latest
-        needs: [versions, build-package]
+        needs: [versions]
         permissions:
             contents: read
             packages: read
-        # One output per matrix entry: an output set by several entries keeps only one value.
-        outputs:
-            lts-latest: ${{ steps.package-tests.outputs.lts-latest }}
-            first: ${{ steps.package-tests.outputs.first }}
-            latest: ${{ steps.package-tests.outputs.latest }}
         strategy:
             fail-fast: false
             matrix: ${{ fromJSON(needs.versions.outputs.package-tests-matrix) }}
@@ -148,27 +143,6 @@ jobs:
 
             - name: Login into Github Container Registry
               run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-
-            # compose.yaml disables the HTTP cache; the platform tests run with it enabled.
-            # 6.6 (lts-latest) also gets the ACCESSIBILITY_TWEAKS feature flag.
-            # docker compose merges compose.override.yaml on its own; it changes only the container
-            # environment, so the image is not rebuilt.
-            - name: Configure the shop
-              env:
-                  ACCESSIBILITY_TWEAKS: ${{ matrix.SHOPWARE_VERSION_ID == 'lts-latest' && '1' || '' }}
-              run: |
-                  {
-                      echo "services:"
-                      for service in init shopware; do
-                          echo "    $service:"
-                          echo "        environment:"
-                          echo "            SHOPWARE_HTTP_CACHE_ENABLED: 1"
-                          if [[ -n "$ACCESSIBILITY_TWEAKS" ]]; then
-                              echo "            ACCESSIBILITY_TWEAKS: 1"
-                          fi
-                      done
-                  } > compose.override.yaml
-                  cat compose.override.yaml
 
             - name: Start Shopware ${{ matrix.SHOPWARE_VERSION }}
               run: docker compose up --pull=always --quiet-pull --wait
@@ -200,11 +174,6 @@ jobs:
                   SHOPWARE_STOREFRONT_URL: http://localhost:${{ matrix.PORT }}
               run: npx playwright test --project=existing-storefront --workers=1 --retries=0 --output=test-results/existing-storefront
 
-            # Read by the trunk platform-acceptance jobs, which run only when the package tests passed.
-            - name: Mark the package tests as passed
-              id: package-tests
-              run: echo "${{ matrix.SHOPWARE_VERSION_ID }}=passed" >> "$GITHUB_OUTPUT"
-
             - uses: actions/upload-artifact@v7
               if: always()
               with:
@@ -212,87 +181,11 @@ jobs:
                   path: test-results/
                   retention-days: 7
 
-            # compose.yaml runs the shop with APP_DEBUG=1, which shows Symfony's error page instead of
-            # the storefront's 404 page that the platform tests expect. Recreate only the shopware
-            # container without it; the package tests above keep running as before. An explicit -f
-            # list skips the automatic compose.override.yaml, so it is listed as well.
-            - name: Turn off debug mode for the platform tests
-              run: |
-                  cat > compose.platform.yaml <<'EOF'
-                  services:
-                      shopware:
-                          environment:
-                              APP_DEBUG: 0
-                  EOF
-                  docker compose -f compose.yaml -f compose.override.yaml -f compose.platform.yaml up --wait --no-deps shopware
-
-            # The platform's tests of the same version.
-            - name: Checkout platform acceptance tests ${{ matrix.SHOPWARE_VERSION }}
-              uses: actions/checkout@v7
-              with:
-                  repository: shopware/shopware
-                  ref: ${{ matrix.SHOPWARE_VERSION }}
-                  path: platform
-                  sparse-checkout: tests/acceptance
-                  persist-credentials: false
-
-            - uses: actions/setup-node@v7
-              with:
-                  node-version: 26
-
-            - name: Download Build job artifact
-              uses: actions/download-artifact@v7
-              with:
-                  name: ats-package
-                  path: ${{ runner.temp }}/ats-package
-
-            - name: Install Build job artifact
-              working-directory: platform/tests/acceptance
-              run: |
-                  npm install --no-audit --no-fund "$RUNNER_TEMP/ats-package/acceptance-test-suite.tgz"
-                  # Check that npm recorded the tarball as the dependency's source.
-                  spec=$(node -p "require('./package.json').dependencies['@shopware-ag/acceptance-test-suite']")
-                  echo "@shopware-ag/acceptance-test-suite: $spec"
-                  if [[ "$spec" != file:*acceptance-test-suite.tgz ]]; then
-                      echo "::error::The PR's ATS build was not installed (got '$spec')."
-                      exit 1
-                  fi
-
-            # The system packages were installed for the package tests above.
-            - name: Install Playwright browsers for the platform tests
-              working-directory: platform/tests/acceptance
-              run: npx playwright install chromium
-
-            # Not sharded: the package tests above already run on this shop.
-            # No --workers: each tag's config sets its own. 6.6 uses one worker on CI, because its
-            # tests start Chromium on the fixed port 9222 and parallel workers collide on it.
-            - name: Run Platform acceptance tests
-              working-directory: platform/tests/acceptance
-              env:
-                  # The compose file's Mailpit, published on the host.
-                  MAILPIT_BASE_URL: http://localhost:8013
-              run: npx playwright test --project=Platform
-
-            - uses: actions/upload-artifact@v7
-              if: always() && hashFiles('platform/tests/acceptance/test-results/**/trace.zip') != ''
-              with:
-                  name: ats-Platform-${{ matrix.SHOPWARE_VERSION_ID }}
-                  path: platform/tests/acceptance/test-results/
-                  retention-days: 3
-
+    # The shopware/shopware acceptance tests with the PR's build, on trunk and on the LTS, whose
+    # compatibility ATS keeps. Runs only when the package tests passed on every version.
     platform-acceptance:
         name: ${{ matrix.project }} ${{ matrix.shopware }} ${{ matrix.shard }}/${{ matrix.project == 'Install' && 1 || 3 }}
         needs: [versions, changes, build-package, package-tests]
-        # Only when the package tests passed on every Docker version; the package-tests jobs' own platform
-        # tests do not decide this. first has no package tests of its own when it equals latest.
-        if: >-
-            !cancelled()
-            && needs.changes.result == 'success'
-            && needs.build-package.result == 'success'
-            && needs.package-tests.outputs.lts-latest == 'passed'
-            && (needs.package-tests.outputs.first == 'passed'
-                || needs.versions.outputs.first-version == needs.versions.outputs.latest-version)
-            && needs.package-tests.outputs.latest == 'passed'
         runs-on: ubuntu-24.04
         timeout-minutes: 40
         # Job-level, as multiple steps require these values.
@@ -311,7 +204,9 @@ jobs:
             # The platform's PR matrix (.github/bin/generate-acceptance-matrix.php, profile ''):
             # Platform in 3 shards, Install in 1, the latter only when the `changes` job says so.
             matrix:
-                shopware: [trunk]
+                shopware:
+                    - trunk
+                    - ${{ needs.versions.outputs.lts-latest-version }}
                 project: [Platform, Install]
                 shard: [1, 2, 3]
                 exclude:
@@ -323,6 +218,11 @@ jobs:
                 # No `include` for the per-project settings: when Install is excluded, an include
                 # entry for it would be added as a job of its own. They are set in `env` instead.
         steps:
+            # The 6.6 platform tests expect the ACCESSIBILITY_TWEAKS feature flag. 
+            - name: Enable ACCESSIBILITY_TWEAKS for the LTS
+              if: ${{ matrix.shopware != 'trunk' }}
+              run: echo "ACCESSIBILITY_TWEAKS=1" >> "$GITHUB_ENV"
+
             - name: Start mailpit
               run: docker run --name mailpit -p 1025:1025 -p 8025:8025 -d docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
 
@@ -337,7 +237,6 @@ jobs:
                   # build:js requires a database the Install scenario lacks.
                   skip-js-build: ${{ matrix.project == 'Install' }}
                   env: prod
-                  php-version: "8.2"
 
             # The Install project installs Shopware through the web installer, so only build
             # the assets and serve the uninstalled shop.
@@ -382,17 +281,27 @@ jobs:
                       exit 1
                   fi
 
+            # Inline instead of the platform's ./.github/actions/playwright-install: LTS tags lack it.
+            # timeout cannot stop the apt-get that Playwright runs through sudo, so it can outlive a
+            # timed-out attempt and keep holding the lock.
+            - name: Wait for the dpkg lock instead of failing on it
+              run: echo 'DPkg::Lock::Timeout "300";' | sudo tee /etc/apt/apt.conf.d/99-dpkg-lock-timeout
+
             - name: Install Playwright browsers
-              uses: ./.github/actions/playwright-install
+              uses: shopware/github-actions/npm-ci-retry@main
               with:
                   working-directory: tests/acceptance
+                  # A stalled apt mirror hangs without failing, so time each attempt out to let it retry.
+                  # The explicit update accepts changed release info, which Playwright's own update does not.
+                  command: timeout 10m bash -c 'sudo apt-get update --allow-releaseinfo-change && npx playwright install --with-deps chromium'
 
+            # No --workers: each version's config sets its own. 6.6 uses one worker on CI, because its
+            # tests start Chromium on the fixed port 9222 and parallel workers collide on it.
             - name: Run ${{ matrix.project }} acceptance tests
               working-directory: tests/acceptance
               run: >-
                   npx playwright test
                   --project=${{ matrix.project }}
-                  --workers=4
                   --shard=${{ matrix.shard }}/$SHARD_COUNT
                   $EXTRA_OPTIONS
 
