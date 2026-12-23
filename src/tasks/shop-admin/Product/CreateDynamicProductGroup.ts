@@ -13,9 +13,16 @@ export const CreateDynamicProductGroup = base.extend<
         const task = (name: string, product: Pick<Product, "name" | "productNumber">) => {
             return async function CreateDynamicProductGroup() {
                 // The create page replaces its entity once the product custom fields load, which clears an earlier name.
-                const customFieldsLoaded = ShopAdmin.page.waitForResponse(
-                    (response) => response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/api/search/custom-field")
-                );
+                // Shopware 6.7.17 and later load them from custom-field, older versions from custom-field-set.
+                const customFieldsLoaded = ShopAdmin.page.waitForResponse((response) => {
+                    const request = response.request();
+                    const path = new URL(response.url()).pathname;
+                    if (request.method() !== "POST" || !/\/api\/search\/custom-field(-set)?$/.test(path)) {
+                        return false;
+                    }
+                    const filters = (request.postDataJSON() as { filter?: { field?: string; value?: unknown }[] } | null)?.filter ?? [];
+                    return filters.some((filter) => filter.field?.endsWith("relations.entityName") && filter.value === "product");
+                });
                 await ShopAdmin.goesTo(AdminDynamicProductGroupDetail.url());
                 ShopAdmin.expects((await customFieldsLoaded).ok()).toBeTruthy();
                 await ShopAdmin.fillsIn(AdminDynamicProductGroupDetail.nameInput, name);
