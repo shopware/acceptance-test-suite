@@ -1,0 +1,78 @@
+name: SaaS
+on:
+    pull_request:
+    workflow_dispatch:
+
+jobs:
+    # SaaS job is skipped when a PR only changes docs, skills, agent settings
+    # or other workflows. A `paths` filter would leave the required check pending, while a
+    # skipped job passes. Manual runs always run it.
+    changes:
+        name: Check for relevant changes
+        runs-on: ubuntu-24.04
+        outputs:
+            run: ${{ steps.check.outputs.run }}
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  # The PR merge commit and its first parent, the base branch.
+                  fetch-depth: 2
+                  persist-credentials: false
+
+            - name: Check for changes outside the denylist
+              id: check
+              run: |
+                  deny=(':(glob,exclude)**/*.md' ':(exclude)LICENSE' ':(exclude)skills' ':(exclude).claude' ':(exclude).codex' ':(exclude).github')
+                  if [[ "$GITHUB_EVENT_NAME" != pull_request ]] \
+                      || ! git diff --quiet HEAD^1 HEAD -- . "${deny[@]}" \
+                      || ! git diff --quiet HEAD^1 HEAD -- .github/workflows/saas.yml; then
+                      echo "run=true" >> "$GITHUB_OUTPUT"
+                  else
+                      echo "run=false" >> "$GITHUB_OUTPUT"
+                  fi
+
+    saas:
+        needs: [changes]
+        if: ${{ needs.changes.outputs.run == 'true' }}
+        timeout-minutes: 30
+        runs-on: ubuntu-latest
+        concurrency: saas # only allow one job at a time
+        env:
+            APP_URL: ${{ secrets.SAAS_APP_URL }}
+            SHOPWARE_ADMIN_USERNAME: ${{ secrets.SAAS_SHOPWARE_ADMIN_USERNAME }}
+            SHOPWARE_ADMIN_PASSWORD: ${{ secrets.SAAS_SHOPWARE_ADMIN_PASSWORD }}
+        steps:
+            - uses: actions/checkout@v7
+            - id: changed-test-files
+              uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
+              with:
+                  files: |
+                      tests/**/*.spec.ts
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: "lts/*"
+                  cache: "npm"
+            - name: Install dependencies
+              run: npm ci
+            - name: Install Playwright Browsers
+              run: npx playwright install --with-deps
+            - name: Run Playwright tests
+              run: npx playwright test
+
+            - name: Repeat changed tests 10x
+              if: steps.changed-test-files.outputs.any_changed == 'true'
+              run: >-
+                  npx playwright test
+                  --repeat-each=10
+                  --retries=0
+                  ${{ steps.changed-test-files.outputs.all_changed_files }}
+            - name: Run existing storefront coverage
+              env:
+                  SHOPWARE_STOREFRONT_URL: ${{ env.APP_URL }}
+              run: npx playwright test --project=existing-storefront --workers=1 --retries=0 --output=test-results/existing-storefront
+            - uses: actions/upload-artifact@v7
+              if: always()
+              with:
+                  name: playwright-report-saas
+                  path: test-results/
+                  retention-days: 1
