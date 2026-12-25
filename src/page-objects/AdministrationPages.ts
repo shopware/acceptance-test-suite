@@ -3,6 +3,7 @@ import type { FixtureTypes } from "../types/FixtureTypes";
 
 import { ProductDetail } from "./administration/ProductDetail";
 import { ProductCreate } from "./administration/ProductCreate";
+import { DynamicProductGroupDetail } from "./administration/DynamicProductGroupDetail";
 import { OrderDetail } from "./administration/OrderDetail";
 import { CustomerListing } from "./administration/CustomerListing";
 import { CustomerDetail } from "./administration/CustomerDetail";
@@ -57,6 +58,7 @@ import { DataSharingConsentModal } from "./administration/DataSharingConsentModa
 export interface AdministrationPageTypes {
     AdminProductDetail: ProductDetail;
     AdminProductCreate: ProductCreate;
+    AdminDynamicProductGroupDetail: DynamicProductGroupDetail;
     AdminOrderDetail: OrderDetail;
     AdminCustomerListing: CustomerListing;
     AdminCustomerDetail: CustomerDetail;
@@ -112,6 +114,7 @@ export interface AdministrationPageTypes {
 export const AdminPageObjects = {
     ProductDetail,
     ProductCreate,
+    DynamicProductGroupDetail,
     OrderDetail,
     CustomerListing,
     CustomerDetail,
@@ -370,5 +373,8 @@ export const test = base.extend<FixtureTypes>({
 
     AdminDataSharingConsentModal: async ({ AdminPage }, use) => {
         await use(new DataSharingConsentModal(AdminPage));
+    },
+    AdminDynamicProductGroupDetail: async ({ AdminPage, InstanceMeta }, use) => {
+        await use(new DynamicProductGroupDetail(AdminPage, InstanceMeta));
     },
 });

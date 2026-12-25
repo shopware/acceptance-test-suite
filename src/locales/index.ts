@@ -22,6 +22,7 @@ import administrationCustomerGroup from "./en/administration/customerGroup.json"
 import administrationFirstRunWizard from "./en/administration/firstRunWizard.json" with { type: "json" };
 import administrationShopwareServices from "./en/administration/shopwareServices.json" with { type: "json" };
 import administrationProduct from "./en/administration/product.json" with { type: "json" };
+import administrationDynamicProductGroup from "./en/administration/dynamicProductGroup.json" with { type: "json" };
 import administrationSalesChannel from "./en/administration/salesChannel.json" with { type: "json" };
 
 import storefrontAccount from "./en/storefront/account.json" with { type: "json" };
@@ -49,6 +50,7 @@ import deAdministrationCustomField from "./de/administration/customField.json" w
 import deAdministrationDashboard from "./de/administration/dashboard.json" with { type: "json" };
 import deAdministrationDataSharing from "./de/administration/dataSharing.json" with { type: "json" };
 import deAdministrationDocument from "./de/administration/document.json" with { type: "json" };
+import deAdministrationDynamicProductGroup from "./de/administration/dynamicProductGroup.json" with { type: "json" };
 import deAdministrationFirstRunWizard from "./de/administration/firstRunWizard.json" with { type: "json" };
 import deAdministrationFlowBuilder from "./de/administration/flowBuilder.json" with { type: "json" };
 import deAdministrationLandingPage from "./de/administration/landingPage.json" with { type: "json" };
@@ -112,6 +114,7 @@ export const BUNDLED_RESOURCES = {
         "administration/firstRunWizard": administrationFirstRunWizard,
         "administration/shopwareServices": administrationShopwareServices,
         "administration/product": administrationProduct,
+        "administration/dynamicProductGroup": administrationDynamicProductGroup,
         "administration/salesChannel": administrationSalesChannel,
         // Storefront
         "storefront/account": storefrontAccount,
@@ -150,6 +153,7 @@ export const BUNDLED_RESOURCES = {
         "administration/order": deAdministrationOrder,
         "administration/payment": deAdministrationPayment,
         "administration/product": deAdministrationProduct,
+        "administration/dynamicProductGroup": deAdministrationDynamicProductGroup,
         "administration/promotion": deAdministrationPromotion,
         "administration/rule": deAdministrationRule,
         "administration/settings": deAdministrationSettings,
@@ -203,6 +207,7 @@ export const baseNamespaces = {
         firstRunWizard: administrationFirstRunWizard,
         shopwareServices: administrationShopwareServices,
         product: administrationProduct,
+        dynamicProductGroup: administrationDynamicProductGroup,
         salesChannel: administrationSalesChannel,
     },
     storefront: {
