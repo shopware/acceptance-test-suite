@@ -1,5 +1,14 @@
 # Changelog
 
+## [12.28.3](https://github.com/shopware/acceptance-test-suite/compare/v12.28.2...v12.28.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* log the admin session in again when its token expired ([#761](https://github.com/shopware/acceptance-test-suite/issues/761)) ([6c81e37](https://github.com/shopware/acceptance-test-suite/commit/6c81e37022b65902f837226e03b69dec65b9e470))
+* **page-objects:** find the rule time range fields in both components ([#767](https://github.com/shopware/acceptance-test-suite/issues/767)) ([722f685](https://github.com/shopware/acceptance-test-suite/commit/722f685e0a52a96c546fa9c8af1d99258e6f9f36))
+* replaced outdated Bootstrap 4 class selector ([#764](https://github.com/shopware/acceptance-test-suite/issues/764)) ([aea50b0](https://github.com/shopware/acceptance-test-suite/commit/aea50b01c180ec934582fef1be9b9556c8f0054e))
+
 ## [12.28.2](https://github.com/shopware/acceptance-test-suite/compare/v12.28.1...v12.28.2) (2026-12-15)
 
 
